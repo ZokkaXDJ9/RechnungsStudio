@@ -34,6 +34,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          $changes = @(& git status --porcelain)
+          if ($LASTEXITCODE -ne 0 -or $changes.Count -ne 0) { throw 'Der Checkout ist nicht sauber.' }
           $version = [regex]::Match((Get-Content CMakeLists.txt -Raw), 'project\(RechnungsStudio VERSION (\d+\.\d+\.\d+)').Groups[1].Value
           if (!$version) { throw 'Keine Version in CMakeLists.txt gefunden.' }
           $json = & gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100"
@@ -82,4 +84,6 @@ jobs:
         if: steps.version.outputs.build == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: .\tools\publish-release.ps1 -Publish -SkipPush
+        run: |
+          git status --short
+          .\tools\publish-release.ps1 -Publish -SkipPush

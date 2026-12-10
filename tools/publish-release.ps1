@@ -13,7 +13,9 @@ try {
     if ($origin -notin @("https://github.com/$Repository", "https://github.com/$Repository.git", "git@github.com:$Repository.git")) {
         throw 'Origin does not match target repository.'
     }
-    if (@(& git status --porcelain).Count -ne 0) { throw 'Commit the tested release before publishing.' }
+    $changes = @(& git status --porcelain --untracked-files=no)
+    if ($LASTEXITCODE -ne 0) { throw 'Could not verify the release checkout.' }
+    if ($changes.Count -ne 0) { throw "Commit the tested release before publishing.`n$($changes -join "`n")" }
     $notes = "docs\release-notes-$version.md"
     if (-not (Test-Path -LiteralPath $notes)) { throw "Missing release notes: $notes" }
 
