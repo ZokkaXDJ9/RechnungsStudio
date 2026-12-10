@@ -9,7 +9,10 @@ try {
     if (-not $version) { throw 'Version not found in CMakeLists.txt.' }
     $tag = 'v' + $version
     if ((& git branch --show-current).Trim() -ne 'main') { throw 'Publish releases only from main.' }
-    if ((& git remote get-url origin).Trim() -notin @("https://github.com/$Repository.git", "git@github.com:$Repository.git")) { throw 'Origin does not match target repository.' }
+    $origin = (& git remote get-url origin).Trim().TrimEnd('/')
+    if ($origin -notin @("https://github.com/$Repository", "https://github.com/$Repository.git", "git@github.com:$Repository.git")) {
+        throw 'Origin does not match target repository.'
+    }
     if (@(& git status --porcelain).Count -ne 0) { throw 'Commit the tested release before publishing.' }
     $notes = "docs\release-notes-$version.md"
     if (-not (Test-Path -LiteralPath $notes)) { throw "Missing release notes: $notes" }
