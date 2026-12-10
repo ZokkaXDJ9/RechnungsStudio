@@ -9,6 +9,7 @@
 #include <QHash>
 #include <QPainterPath>
 #include <QSvgRenderer>
+#include <QTextOption>
 #include <cmath>
 #include <cstdlib>
 
@@ -315,6 +316,29 @@ void InvoiceRenderer::drawLogo(const QRectF &area, bool alignRight)
     }
 }
 
+double InvoiceRenderer::headerText(QFont f, const QColor &color, const QRectF &area,
+                                   Qt::Alignment alignment, const QString &value)
+{
+    if (value.isEmpty()) return 0.0;
+    const QRectF bounds = R(area.x(), area.y(), area.width(), area.height());
+    QTextOption options(alignment);
+    options.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+    auto measure = [&] {
+        m_p->setFont(f);
+        return m_p->boundingRect(bounds, value, options).size();
+    };
+    QSizeF size = measure();
+    while ((size.height() > bounds.height() || size.width() > bounds.width()) && f.pointSizeF() > 1.0) {
+        f.setPointSizeF(qMax(1.0, f.pointSizeF() * 0.9));
+        size = measure();
+    }
+    if (!m_dry) {
+        m_p->setPen(color);
+        m_p->drawText(bounds, value, options);
+    }
+    return size.height() / m_px;
+}
+
 void InvoiceRenderer::drawFirstPageHeader()
 {
     const bool logoRight = m_s.logoPosition == 0;
@@ -333,13 +357,15 @@ void InvoiceRenderer::drawFirstPageHeader()
     if (hasLogo) {
         drawLogo(logoArea, logoRight);
     } else {
-        const QFont nf = font(m_s.style == 1 ? 19 : 18, QFont::Bold);
-        const int al = (logoRight ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignTop;
-        text(nf, m_s.accentColor, logoArea.x(), 13, logoArea.width(), 12, al, m_s.displayName());
+        const Qt::Alignment align = (logoRight ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignTop;
         QStringList sub;
         if (!m_s.ownerName.isEmpty() && m_s.ownerName != m_s.companyName) sub << m_s.ownerName;
         if (!m_s.website.isEmpty()) sub << m_s.website;
-        text(font(8.5), kMuted, logoArea.x(), 22.5, logoArea.width(), 6, al, sub.join(QStringLiteral("  ·  ")));
+        const double nameHeight = headerText(font(m_s.style == 1 ? 19 : 18, QFont::Bold), m_s.accentColor,
+                                             QRectF(kLeft, 13, kWidth, sub.isEmpty() ? 26 : 17), align, m_s.displayName());
+        const double subTop = qMax(22.5, 13 + nameHeight + 1.0);
+        headerText(font(8.5), kMuted, QRectF(kLeft, subTop, kWidth, 39 - subTop), align,
+                   sub.join(QStringLiteral("  ·  ")));
     }
     if (m_s.style == 1) line(kLeft, 40, kRight, 40, m_s.accentColor, 0.35);
 
@@ -438,8 +464,8 @@ void InvoiceRenderer::drawFollowPageHeader()
     const QRectF area(logoRight ? kRight - 60 : kLeft, 10, 60, 11);
     if (hasLogo) drawLogo(area, logoRight);
     else
-        text(font(11, QFont::Bold), m_s.accentColor, area.x(), 11, area.width(), 8,
-             (logoRight ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter, m_s.displayName());
+        headerText(font(11, QFont::Bold), m_s.accentColor, QRectF(area.x(), 9, area.width(), 15),
+                   (logoRight ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter, m_s.displayName());
     QString t = title(m_inv);
     if (m_inv.status != InvoiceStatus::Draft) t += QLatin1Char(' ') + m_inv.number;
     t += QStringLiteral("  ·  ") + fmt::date(m_inv.date, m_lang);

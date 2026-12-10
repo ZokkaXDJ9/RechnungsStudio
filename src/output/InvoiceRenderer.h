@@ -42,6 +42,7 @@ private:
     void finishPage();
     void drawFirstPageHeader();
     void drawFollowPageHeader();
+    double headerText(QFont f, const QColor &color, const QRectF &area, Qt::Alignment alignment, const QString &value);
     void drawLogo(const QRectF &areaMm, bool alignRight);
     void drawFooter();
     void drawWatermark();

@@ -43,6 +43,7 @@ Name: "german"; MessagesFile: "compiler:Languages\German.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+Name: "protectedfolders"; Description: "RechnungsStudio Schreibzugriff auf geschützte Ordner wie Dokumente erlauben"; GroupDescription: "Windows-Sicherheit"; Flags: unchecked; Check: CanAllowProtectedFolders
 
 [Files]
 Source: "..\dist\RechnungsStudio\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -59,6 +60,48 @@ Filename: "{app}\{#AppExe}"; Flags: nowait; Check: IsRelaunch and not IsAdminIns
 Filename: "{win}\explorer.exe"; Parameters: """{app}\{#AppExe}"""; Flags: nowait; Check: IsRelaunch and IsAdminInstallMode
 
 [Code]
+const
+  DefenderGrantKey = 'Software\Zetalon Studios\RechnungsStudio';
+  DefenderGrantValue = 'ControlledFolderAccessApp';
+
+function CanAllowProtectedFolders: Boolean;
+begin
+  Result := IsAdminInstallMode and not WizardSilent and
+    (CompareText(ExpandConstant('{app}'), ExpandConstant('{commonpf}\{#AppName}')) = 0);
+end;
+
+function DefenderCommand(const Script: String; var ExitCode: Integer): Boolean;
+begin
+  Result := Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -NonInteractive -Command "$ErrorActionPreference=''Stop''; ' + Script + '"',
+    '', SW_HIDE, ewWaitUntilTerminated, ExitCode);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  AppPath: String;
+  ExitCode: Integer;
+begin
+  if (CurStep <> ssPostInstall) or not CanAllowProtectedFolders or
+    not WizardIsTaskSelected('protectedfolders') then Exit;
+
+  AppPath := ExpandConstant('{app}\{#AppExe}');
+  if DefenderCommand('$app = ''' + AppPath + '''; ' +
+      'if ((Get-MpPreference).ControlledFolderAccessAllowedApplications -contains $app) { exit 10 }; ' +
+      'Add-MpPreference -ControlledFolderAccessAllowedApplications $app; ' +
+      'if ((Get-MpPreference).ControlledFolderAccessAllowedApplications -notcontains $app) { exit 1 }', ExitCode) then
+  begin
+    if ExitCode = 10 then Exit;
+    if ExitCode = 0 then
+    begin
+      RegWriteStringValue(HKLM64, DefenderGrantKey, DefenderGrantValue, AppPath);
+      Exit;
+    end;
+  end;
+  MsgBox('Windows hat die Freigabe für geschützte Ordner nicht bestätigt. Sie können einen anderen Zielordner wählen.',
+    mbInformation, MB_OK);
+end;
+
 function IsRelaunch: Boolean;
 begin
   Result := ExpandConstant('{param:relaunch|0}') = '1';
@@ -85,9 +128,23 @@ begin
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  AppPath: String;
+  ExitCode: Integer;
 begin
   if CurUninstallStep = usPostUninstall then
+  begin
+    if IsAdminInstallMode and RegQueryStringValue(HKLM64, DefenderGrantKey, DefenderGrantValue, AppPath) and
+      (CompareText(AppPath, ExpandConstant('{commonpf}\{#AppName}\{#AppExe}')) = 0) and
+      (CompareText(AppPath, ExpandConstant('{app}\{#AppExe}')) = 0) then
+    begin
+      if DefenderCommand('$app = ''' + AppPath + '''; ' +
+        'if ((Get-MpPreference).ControlledFolderAccessAllowedApplications -contains $app) { ' +
+        'Remove-MpPreference -ControlledFolderAccessAllowedApplications $app }', ExitCode) and (ExitCode = 0) then
+        RegDeleteValue(HKLM64, DefenderGrantKey, DefenderGrantValue);
+    end;
     SuppressibleMsgBox('Ihre Rechnungsdaten und das Rechnungsarchiv wurden NICHT gelöscht, da Rechnungen gesetzlich ' +
       '8 Jahre aufbewahrt werden müssen (§ 14b UStG, § 147 AO).' + #13#10#13#10 +
       'Speicherort: ' + ExpandConstant('{userappdata}\{#AppName}'), mbInformation, MB_OK, IDOK);
+  end;
 end;

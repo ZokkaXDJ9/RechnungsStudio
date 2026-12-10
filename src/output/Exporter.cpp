@@ -9,18 +9,26 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
+#include <QFileDialog>
 #include <QFileInfo>
+#include <QMessageBox>
 #include <QPageLayout>
+#include <QPaintEngine>
 #include <QPainter>
 #include <QPdfWriter>
 #include <QPrintDialog>
+#include <QPrintEngine>
 #include <QPrintPreviewDialog>
 #include <QPrinter>
+#include <QPushButton>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QScopeGuard>
+#include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QTimeZone>
 #include <QUuid>
+#include <QVariant>
 
 namespace exporter {
 
@@ -199,10 +207,25 @@ bool finishPdfA(QByteArray &pdf, const QByteArray *xml, QString *error)
     return true;
 }
 
-void paintInvoice(const Invoice &inv, QPagedPaintDevice *device, QPainter &p)
+bool paintInvoice(const Invoice &inv, QPagedPaintDevice *device, QPainter &p)
 {
     InvoiceRenderer r(inv);
-    r.paint(p, [device]() { device->newPage(); });
+    bool ok = true;
+    r.paint(p, [device, &ok]() {
+        ok = ok && device->newPage();
+    });
+    return ok;
+}
+
+bool isArchiveDestination(const QString &path, const QString &original)
+{
+    const QFileInfo target(path);
+    const QString parent = QFileInfo(target.absolutePath()).canonicalFilePath();
+    const QString canonical = target.canonicalFilePath();
+    const QString resolved = canonical.isEmpty() ? QDir(parent).filePath(target.fileName()) : canonical;
+    const QString archive = QFileInfo(Database::archiveDir()).canonicalFilePath();
+    return (!archive.isEmpty() && resolved.startsWith(archive + QLatin1Char('/'), Qt::CaseInsensitive)) ||
+           (!canonical.isEmpty() && canonical.compare(QFileInfo(original).canonicalFilePath(), Qt::CaseInsensitive) == 0);
 }
 
 } // namespace
@@ -210,6 +233,69 @@ void paintInvoice(const Invoice &inv, QPagedPaintDevice *device, QPainter &p)
 QByteArray xrechnungXml(const Invoice &inv)
 {
     return einvoice::generateCii(inv, einvoice::Profile::XRechnung);
+}
+
+QString saveDocument(QWidget *parent, const QString &title, const QString &name, const QString &original,
+                     const std::function<QByteArray(QString *)> &document)
+{
+    auto &db = Database::instance();
+    const QString downloads = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+    const QString documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    const QString fallbackDir = !downloads.isEmpty() && QFileInfo(downloads).isDir() ? downloads : QDir::homePath();
+    const QString defaultDir = !documents.isEmpty() && QFileInfo(documents).isDir() ? documents : fallbackDir;
+    const QString lastDir = db.value(QStringLiteral("export_folder"));
+    const QString suffix = QFileInfo(name).suffix();
+    QFileDialog picker(parent);
+    picker.setOption(QFileDialog::DontUseNativeDialog);
+    picker.setWindowTitle(title);
+    picker.setAcceptMode(QFileDialog::AcceptSave);
+    picker.setFileMode(QFileDialog::AnyFile);
+    picker.setNameFilter(suffix == QLatin1String("xml") ? QStringLiteral("XRechnung (*.xml)")
+                                                       : QStringLiteral("PDF-Dokument (*.pdf)"));
+    picker.setDefaultSuffix(suffix);
+    picker.setDirectory(!lastDir.isEmpty() && QFileInfo(lastDir).isDir() ? lastDir : defaultDir);
+    picker.selectFile(name);
+
+    QByteArray bytes;
+    while (picker.exec() == QDialog::Accepted) {
+        const QString path = picker.selectedFiles().value(0);
+        if (path.isEmpty()) return {};
+        if (isArchiveDestination(path, original)) {
+            QMessageBox::warning(parent, title, QStringLiteral("Bitte wählen Sie einen Zielpfad außerhalb des Archivs."));
+            picker.setDirectory(fallbackDir);
+            picker.selectFile(QFileInfo(path).fileName());
+            continue;
+        }
+        if (bytes.isEmpty()) {
+            QString error;
+            bytes = document(&error);
+            if (bytes.isEmpty()) {
+                QMessageBox::warning(parent, title, error.isEmpty() ? QStringLiteral("Es konnten keine Daten exportiert werden.") : error);
+                return {};
+            }
+        }
+        QString error;
+        {
+            QSaveFile target(path);
+            if (target.open(QIODevice::WriteOnly) && target.write(bytes) == bytes.size() && target.commit()) {
+                db.setValue(QStringLiteral("export_folder"), QFileInfo(path).absolutePath());
+                return path;
+            }
+            error = target.errorString();
+        }
+        QMessageBox blocked(QMessageBox::Warning, title,
+                            QStringLiteral("Die Datei konnte am gewählten Ort nicht gespeichert werden."
+                                           "\n\n%1\n%2\n\nWählen Sie bei Bedarf einen anderen Ordner.")
+                                .arg(QDir::toNativeSeparators(path), error),
+                            QMessageBox::Cancel, parent);
+        blocked.setTextFormat(Qt::PlainText);
+        auto *choose = blocked.addButton(QStringLiteral("Anderen Ordner wählen"), QMessageBox::AcceptRole);
+        blocked.exec();
+        if (blocked.clickedButton() != choose) return {};
+        picker.setDirectory(fallbackDir);
+        picker.selectFile(QFileInfo(path).fileName());
+    }
+    return {};
 }
 
 QByteArray pdfBytes(const Invoice &inv, bool embedXml, QString *error)
@@ -324,6 +410,54 @@ static void setupPrinter(QPrinter &printer, const Invoice &inv)
     printer.setDocName(name);
 }
 
+static bool renderPrintJob(const Invoice &inv, QPrinter &printer)
+{
+    QPainter painter;
+    if (!painter.begin(&printer)) return false;
+    const bool pagesWritten = paintInvoice(inv, &printer, painter);
+    return painter.end() && pagesWritten;
+}
+
+static void sendToPrinter(const Invoice &inv, QPrinter &printer, QWidget *parent)
+{
+#ifdef Q_OS_WIN
+    if (printer.outputFormat() == QPrinter::NativeFormat &&
+        printer.printerName().compare(QStringLiteral("Microsoft Print to PDF"), Qt::CaseInsensitive) == 0) {
+        const QString title = QStringLiteral("Microsoft Print to PDF");
+        const QString name = fmt::sanitizeFileName(printer.docName()) + QStringLiteral(".pdf");
+        const QString path = saveDocument(parent, title, name, inv.pdfFile, [&inv, &printer](QString *error) -> QByteArray {
+            const QTemporaryDir spool;
+            if (spool.isValid()) {
+                const QString output = QDir::toNativeSeparators(spool.filePath(QStringLiteral("Druck.pdf")));
+                auto *engine = printer.printEngine();
+                const QVariant previous = engine->property(QPrintEngine::PPK_OutputFileName);
+                const auto restore = qScopeGuard([&] { engine->setProperty(QPrintEngine::PPK_OutputFileName, previous); });
+                // Den Dateinamen an den Windows-Treiber geben, ohne auf Qt-PDF-Druck umzustellen.
+                engine->setProperty(QPrintEngine::PPK_OutputFileName, output);
+                if (renderPrintJob(inv, printer)) {
+                    QFile printed(output);
+                    if (printed.open(QIODevice::ReadOnly)) {
+                        const auto bytes = printed.readAll();
+                        if (bytes.startsWith("%PDF-") && bytes.right(32).trimmed().endsWith("%%EOF")) return bytes;
+                    }
+                }
+            }
+            *error = QStringLiteral("Microsoft Print to PDF konnte den Druckauftrag nicht als PDF abschließen.");
+            return {};
+        });
+        if (path.isEmpty()) return;
+        if (inv.id > 0) Database::instance().audit(QStringLiteral("Gedruckt"), inv.id, title);
+        QMessageBox::information(parent, title, QStringLiteral("PDF gespeichert:\n%1").arg(QDir::toNativeSeparators(path)));
+        return;
+    }
+#endif
+    if (!renderPrintJob(inv, printer)) {
+        QMessageBox::warning(parent, QStringLiteral("Rechnung drucken"), QStringLiteral("Der Druckauftrag konnte nicht abgeschlossen werden."));
+        return;
+    }
+    if (inv.id > 0) Database::instance().audit(QStringLiteral("Gedruckt"), inv.id, printer.printerName());
+}
+
 void print(const Invoice &inv, QWidget *parent)
 {
     QPrinter printer(QPrinter::HighResolution);
@@ -331,10 +465,7 @@ void print(const Invoice &inv, QWidget *parent)
     QPrintDialog dlg(&printer, parent);
     dlg.setWindowTitle(QStringLiteral("Rechnung drucken"));
     if (dlg.exec() != QDialog::Accepted) return;
-    QPainter p(&printer);
-    paintInvoice(inv, &printer, p);
-    p.end();
-    if (inv.id > 0) Database::instance().audit(QStringLiteral("Gedruckt"), inv.id, printer.printerName());
+    sendToPrinter(inv, printer, parent);
 }
 
 void preview(const Invoice &inv, QWidget *parent)
@@ -344,10 +475,12 @@ void preview(const Invoice &inv, QWidget *parent)
     QPrintPreviewDialog dlg(&printer, parent);
     dlg.setWindowTitle(QStringLiteral("Druckvorschau"));
     dlg.resize(1000, 900);
-    QObject::connect(&dlg, &QPrintPreviewDialog::paintRequested, &dlg, [&inv](QPrinter *pr) {
-        QPainter p(pr);
-        paintInvoice(inv, pr, p);
-        p.end();
+    QObject::connect(&dlg, &QPrintPreviewDialog::paintRequested, &dlg, [&inv, &dlg](QPrinter *pr) {
+        // Qt zeichnet die Vorschauseiten in QPicture. Beim Drucken ist wieder der Drucker aktiv.
+        if (pr->paintEngine()->type() == QPaintEngine::Picture)
+            renderPrintJob(inv, *pr);
+        else
+            sendToPrinter(inv, *pr, &dlg);
     });
     dlg.exec();
 }

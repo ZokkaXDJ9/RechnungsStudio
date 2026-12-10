@@ -18,8 +18,6 @@
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QFile>
-#include <QFileDialog>
-#include <QFileInfo>
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QGroupBox>
@@ -33,8 +31,6 @@
 #include <QScrollArea>
 #include <QSpinBox>
 #include <QSplitter>
-#include <QSaveFile>
-#include <QStandardPaths>
 #include <QStyledItemDelegate>
 #include <QTableWidget>
 #include <QTimer>
@@ -1206,77 +1202,35 @@ void InvoiceEditor::reject()
     QDialog::reject();
 }
 
-static bool isArchiveDestination(const QString &path, const QString &original)
-{
-    const QFileInfo target(path);
-    const QString parent = QFileInfo(target.absolutePath()).canonicalFilePath();
-    const QString canonical = target.canonicalFilePath();
-    const QString resolved = canonical.isEmpty() ? QDir(parent).filePath(target.fileName()) : canonical;
-    const QString archive = QFileInfo(Database::archiveDir()).canonicalFilePath();
-    return (!archive.isEmpty() && resolved.startsWith(archive + QLatin1Char('/'), Qt::CaseInsensitive)) ||
-           (!canonical.isEmpty() && canonical.compare(QFileInfo(original).canonicalFilePath(), Qt::CaseInsensitive) == 0);
-}
-
-static bool exportBytes(const QString &path, const QByteArray &data, QString *error)
-{
-    if (data.isEmpty()) {
-        *error = QStringLiteral("Es konnten keine Daten exportiert werden.");
-        return false;
-    }
-    QSaveFile target(path);
-    if (!target.open(QIODevice::WriteOnly) || target.write(data) != data.size() || !target.commit()) {
-        *error = target.errorString();
-        return false;
-    }
-    return true;
-}
-
-static bool copyArchivedFile(const QString &original, const QString &hash, const QString &path, QString *error)
+static QByteArray readArchivedFile(const QString &original, const QString &hash, QString *error)
 {
     QFile source(original);
     if (!source.open(QIODevice::ReadOnly)) {
         *error = QStringLiteral("Archivdatei nicht verfügbar: %1").arg(source.errorString());
-        return false;
+        return {};
     }
     const QByteArray bytes = source.readAll();
     if (source.error() != QFileDevice::NoError || bytes.isEmpty() ||
         (!hash.isEmpty() && QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex()) != hash)) {
         *error = QStringLiteral("Die Integrität der Archivdatei konnte nicht bestätigt werden.");
-        return false;
+        return {};
     }
-    return exportBytes(path, bytes, error);
+    return bytes;
 }
 
 void InvoiceEditor::savePdfAs(const Invoice &inv, QWidget *parent)
 {
     const QString base = inv.isFinal() ? fmt::sanitizeFileName(InvoiceRenderer::title(inv) + QLatin1Char('_') + inv.number)
                                        : QStringLiteral("Rechnungsentwurf");
-    const QString dir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-    QFileDialog dialog(parent);
-    dialog.setOption(QFileDialog::DontUseNativeDialog);
-    dialog.setWindowTitle(QStringLiteral("PDF speichern"));
-    dialog.setAcceptMode(QFileDialog::AcceptSave);
-    dialog.setFileMode(QFileDialog::AnyFile);
-    dialog.setNameFilter(QStringLiteral("PDF-Dokument (*.pdf)"));
-    dialog.setDefaultSuffix(QStringLiteral("pdf"));
-    dialog.setDirectory(!dir.isEmpty() && QFileInfo(dir).isDir() ? dir : QDir::homePath());
-    dialog.selectFile(base + QStringLiteral(".pdf"));
-    if (dialog.exec() != QDialog::Accepted) return;
-    const QString path = dialog.selectedFiles().value(0);
+    const QString title = QStringLiteral("PDF speichern");
+    const QString path = exporter::saveDocument(parent, title, base + QStringLiteral(".pdf"), inv.pdfFile,
+                                                [&inv](QString *error) {
+        return inv.isFinal() && !inv.pdfFile.isEmpty() ? readArchivedFile(inv.pdfFile, inv.pdfSha256, error)
+                                                       : exporter::pdfBytes(inv, false, error);
+    });
     if (path.isEmpty()) return;
-    if (isArchiveDestination(path, inv.pdfFile)) {
-        QMessageBox::warning(parent, QStringLiteral("PDF speichern"), QStringLiteral("Bitte wählen Sie einen Zielpfad außerhalb des Archivs."));
-        return;
-    }
-    QString err;
-    const bool ok = inv.isFinal() && !inv.pdfFile.isEmpty() ? copyArchivedFile(inv.pdfFile, inv.pdfSha256, path, &err)
-                                                            : exporter::writePdf(inv, path, false, &err);
-    if (!ok) {
-        QMessageBox::warning(parent, QStringLiteral("PDF speichern"), err);
-        return;
-    }
     if (inv.id > 0) Database::instance().audit(QStringLiteral("PDF exportiert"), inv.id, path);
-    QMessageBox::information(parent, QStringLiteral("PDF speichern"), QStringLiteral("PDF gespeichert:\n%1").arg(QDir::toNativeSeparators(path)));
+    QMessageBox::information(parent, title, QStringLiteral("PDF gespeichert:\n%1").arg(QDir::toNativeSeparators(path)));
 }
 
 void InvoiceEditor::saveXmlAs(const Invoice &inv, QWidget *parent)
@@ -1291,22 +1245,12 @@ void InvoiceEditor::saveXmlAs(const Invoice &inv, QWidget *parent)
                                                                        r.errors.join(QStringLiteral("\n• ")));
         return;
     }
-    const QString dir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-    const QString path = QFileDialog::getSaveFileName(parent, QStringLiteral("XRechnung speichern"),
-                                                      dir + QLatin1Char('/') + fmt::sanitizeFileName(inv.number) + QStringLiteral("_xrechnung.xml"),
-                                                      QStringLiteral("XRechnung (*.xml)"));
+    const QString name = fmt::sanitizeFileName(inv.number) + QStringLiteral("_xrechnung.xml");
+    const QString path = exporter::saveDocument(parent, QStringLiteral("XRechnung speichern"), name, inv.xmlFile,
+                                                [&inv](QString *error) {
+        return inv.xmlFile.isEmpty() ? exporter::xrechnungXml(inv) : readArchivedFile(inv.xmlFile, inv.xmlSha256, error);
+    });
     if (path.isEmpty()) return;
-    if (isArchiveDestination(path, inv.xmlFile)) {
-        QMessageBox::warning(parent, QStringLiteral("E-Rechnung"), QStringLiteral("Bitte wählen Sie einen Zielpfad außerhalb des Archivs."));
-        return;
-    }
-    QString err;
-    const bool ok = inv.xmlFile.isEmpty() ? exportBytes(path, exporter::xrechnungXml(inv), &err)
-                                          : copyArchivedFile(inv.xmlFile, inv.xmlSha256, path, &err);
-    if (!ok) {
-        QMessageBox::warning(parent, QStringLiteral("E-Rechnung"), err);
-        return;
-    }
     Database::instance().audit(QStringLiteral("XRechnung exportiert"), inv.id, path);
     QMessageBox::information(parent, QStringLiteral("E-Rechnung"), QStringLiteral("XRechnung gespeichert:\n%1").arg(QDir::toNativeSeparators(path)));
 }
