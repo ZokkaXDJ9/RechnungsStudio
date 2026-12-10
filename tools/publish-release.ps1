@@ -1,5 +1,5 @@
 ﻿[CmdletBinding()]
-param([string]$Repository = 'ZokkaXDJ9/RechnungsStudio', [switch]$Publish)
+param([string]$Repository = 'ZokkaXDJ9/RechnungsStudio', [switch]$Publish, [switch]$SkipPush)
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 if ($Repository -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') { throw 'Invalid repository.' }
@@ -26,8 +26,10 @@ try {
         if ($name -ne 'SHA256SUMS.txt' -and (Get-FileHash -LiteralPath $asset).Hash -ne $sums[$name]) { throw "Release checksum mismatch: $name" }
     }
 
-    & git push origin main
-    if ($LASTEXITCODE -ne 0) { throw 'Push failed.' }
+    if (!$SkipPush) {
+        & git push origin main
+        if ($LASTEXITCODE -ne 0) { throw 'Push failed.' }
+    }
     $commit = (& git rev-parse HEAD).Trim()
     & gh release create $tag --repo $Repository --target $commit --title "RechnungsStudio $version" --notes-file $notes --draft @assets
     if ($LASTEXITCODE -ne 0) { throw 'Release creation failed. Existing releases are not overwritten.' }

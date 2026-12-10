@@ -78,7 +78,9 @@ Die Zahl ist die Lizenznummer aus der Ausgabeliste. Das Werkzeug schreibt einen 
 
 ## Veröffentlichen
 
-Nur nach erfolgreichem Build, Selbsttest und Validierung und nur von `main`:
+Ein Push auf `main` startet GitHub Actions. Wenn die Version aus `CMakeLists.txt` noch aussteht, baut der Workflow das Windows-Setup, prüft die Beispielrechnungen und veröffentlicht das Release samt SHA-256-Prüfsumme. Die Update-Suche der App findet das veröffentlichte Release. Für eine neue Ausgabe werden die Version und die zugehörigen Release-Notes eingecheckt.
+
+Der manuelle Ablauf steht für lokale Builds bereit:
 
 ```powershell
 .\build-release.ps1 -SelfTest

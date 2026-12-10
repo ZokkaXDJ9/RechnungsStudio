@@ -1,0 +1,85 @@
+name: Windows-Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rechnungsstudio-windows-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2022
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Quellcode auschecken
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Version prüfen
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = [regex]::Match((Get-Content CMakeLists.txt -Raw), 'project\(RechnungsStudio VERSION (\d+\.\d+\.\d+)').Groups[1].Value
+          if (!$version) { throw 'Keine Version in CMakeLists.txt gefunden.' }
+          $json = & gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100"
+          if ($LASTEXITCODE -ne 0) { throw 'GitHub-Releases konnten nicht gelesen werden.' }
+          $releases = @($json | ConvertFrom-Json)
+          $current = $releases | Where-Object tag_name -eq "v$version"
+          if ($current -and !$current.draft) {
+            'build=false' >> $env:GITHUB_OUTPUT
+            Write-Host "Version $version ist bereits veröffentlicht."
+            return
+          }
+          if ($current.draft) { throw "Für v$version existiert bereits ein Release-Entwurf." }
+          $newer = $releases | Where-Object {
+            !$_.draft -and !$_.prerelease -and $_.tag_name -match '^v\d+\.\d+\.\d+$' -and
+              [version]$_.tag_name.Substring(1) -gt [version]$version
+          }
+          if ($newer) {
+            'build=false' >> $env:GITHUB_OUTPUT
+            Write-Host "Version $version liegt hinter einem veröffentlichten Release."
+            return
+          }
+          if (!(Test-Path -LiteralPath "docs/release-notes-$version.md")) { throw "Release-Notes für $version fehlen." }
+          'build=true' >> $env:GITHUB_OUTPUT
+
+      - name: Qt bereitstellen
+        if: steps.version.outputs.build == 'true'
+        run: |
+          python -m pip install --disable-pip-version-check aqtinstall==3.3.0
+          if ($LASTEXITCODE -ne 0) { throw 'aqtinstall konnte nicht installiert werden.' }
+          $qt = Join-Path $env:RUNNER_TEMP 'rechnungsstudio-qt'
+          python -m aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 --outputdir $qt
+          if ($LASTEXITCODE -ne 0) { throw 'Qt konnte nicht installiert werden.' }
+          "QTDIR=$(Join-Path $qt '6.8.3/msvc2022_64')" >> $env:GITHUB_ENV
+          $iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
+          if ($iscc) { "ISCC_PATH=$iscc" >> $env:GITHUB_ENV }
+
+      - name: Setup bauen und Selbsttest ausführen
+        if: steps.version.outputs.build == 'true'
+        run: .\build-release.ps1 -SelfTest
+
+      - name: PDF und E-Rechnungen validieren
+        if: steps.version.outputs.build == 'true'
+        run: .\tools\validate-einvoice.ps1
+
+      - name: GitHub-Release veröffentlichen
+        if: steps.version.outputs.build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .\tools\publish-release.ps1 -Publish -SkipPush
