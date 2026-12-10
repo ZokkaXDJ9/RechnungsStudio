@@ -16,7 +16,7 @@ Das Setup ist derzeit unsigniert. Windows kann deshalb „Unbekannter Herausgebe
 
 ## Lizenz und Updates
 
-RechnungsStudio kann 30 Tage getestet werden. Im anschließenden Lesemodus bleiben Ansicht, Druck, Export, Zahlungserfassung und Datensicherung verfügbar. Festschreibung und Storno erfordern dann eine gültige Lizenz. Unter **Hilfe → Lizenz** wird der an den Lizenznehmer gebundene Schlüssel lokal aktiviert.
+RechnungsStudio kann 30 Tage getestet werden. Im anschließenden Lesemodus bleiben Ansicht, Druck, Export, Zahlungserfassung und Datensicherung verfügbar. Festschreibung und Storno erfordern dann eine gültige Lizenz. Unter **Hilfe → Lizenz** lässt sich ein 15-stelliger Code zusammen mit dem Lizenznehmer einlösen. Dabei sendet die App Name und Code per HTTPS an den Lizenzserver. Bestehende signierte Lizenzschlüssel und bereits aktivierte Lizenzen werden lokal geprüft.
 
 Die Kauflizenz kostet **59,00 € einmalig** und umfasst die unbefristete Nutzung mit allen künftigen Updates. Das monatlich kündbare Abo kostet **4,90 € pro Monat**. Eine gegebenenfalls anfallende Umsatzsteuer ist enthalten. Bezug über Zetalon Studios unter leander.volprich@web.de oder zetalon-studios.com.
 

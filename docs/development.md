@@ -64,6 +64,14 @@ Der private P-256-Signaturschlüssel liegt unter `%USERPROFILE%\RechnungsStudio-
 
 Das Abo erhält den gekauften Zeitraum ab Ausstellungsdatum zuzüglich 14 Tagen Kulanz. `RechnungsStudio.exe --verify-license <Name> --key <Schlüssel>` prüft die Signatur und Namensbindung ohne Datenbank. Exitcode 0 steht für einen korrekt signierten Schlüssel. Der Ablauf wird bei der Aktivierung und im Betrieb geprüft. Die Ausgabeliste bleibt im Schlüsselverzeichnis.
 
+Zu einer bereits ausgestellten Lizenz lässt sich ein 15-stelliger Aktivierungscode erzeugen.
+
+```powershell
+node .\tools\new-activation-code.mjs 4
+```
+
+Die Zahl ist die Lizenznummer aus der Ausgabeliste. Das Werkzeug schreibt einen Datensatz für den Lizenzserver außerhalb dieses Repositorys. Auf dem Server wird der Datensatz mit `Aktivierung-Registrieren.ps1` registriert. Empfänger geben den Lizenznehmer und den Aktivierungscode im Programm ein. Die App sendet diese Angaben nur beim Einlösen per HTTPS. Sie prüft die zurückgegebene signierte Lizenz und speichert sie für die Offline-Prüfung.
+
 ## Updates prüfen
 
 `RechnungsStudio.exe --update` prüft GitHub Releases ohne Datenbank und startet bei einer neueren Version das stille Setup. Die interaktive Variante unter **Hilfe → Nach Updates suchen** kann das Programm nach dem Setup neu starten. Für Updates aus dem Programm ist eine Installation per Setup erforderlich. Zum End-to-End-Test eine niedrigere Version in einer Testumgebung installieren und nach Veröffentlichung die vollständige Aktualisierung in beiden Installationsvarianten durchführen.

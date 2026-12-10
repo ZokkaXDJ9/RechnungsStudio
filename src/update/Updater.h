@@ -19,8 +19,8 @@ struct ReleaseInfo {
     QUrl sumsUrl;
 };
 
-// Aktualisierung über GitHub Releases. Einziger Netzwerkzugriff der Anwendung; es werden keine
-// Nutzer- oder Rechnungsdaten übertragen. Setup-Dateien werden vor der Ausführung über Größe und
+// Aktualisierung über GitHub Releases ohne Übertragung von Nutzer- oder Rechnungsdaten.
+// Setup-Dateien werden vor der Ausführung über Größe und
 // SHA-256 (SHA256SUMS.txt und GitHub-Digest) geprüft.
 class Updater : public QObject
 {

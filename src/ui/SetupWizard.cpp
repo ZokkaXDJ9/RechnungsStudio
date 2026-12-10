@@ -75,7 +75,7 @@ public:
             "(Kleinunternehmer), § 13b UStG (Reverse Charge), § 33 UStDV (Kleinbetragsrechnung), § 14b UStG und GoBD "
             "(Aufbewahrung, Unveränderbarkeit), § 37a HGB / § 35a GmbHG (Geschäftsbriefe), die EU-Mehrwertsteuer-"
             "Systemrichtlinie 2006/112/EG sowie die E-Rechnungsnormen EN 16931 (XRechnung, ZUGFeRD).</p>"
-            "<p style='color:#5B6573'>Alle Daten bleiben lokal auf diesem Computer. Alle Angaben können später unter "
+            "<p style='color:#5B6573'>Rechnungsdaten bleiben lokal auf diesem Computer. Alle Angaben können später unter "
             "<i>Extras → Einstellungen</i> geändert werden.</p>"));
         l->setWordWrap(true);
         l->setTextFormat(Qt::RichText);

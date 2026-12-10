@@ -16,7 +16,7 @@ The setup is currently unsigned. Windows may show "Unknown publisher" and a Smar
 
 ## License and updates
 
-The 30-day trial is followed by read-only access for viewing, printing and exporting invoices, recording payments and making backups. A valid license is then required to issue or cancel invoices. Enter your license key under **Hilfe → Lizenz**. The application verifies the key and licensee name offline.
+The 30-day trial is followed by read-only access for viewing, printing and exporting invoices, recording payments and making backups. A valid license is then required to issue or cancel invoices. Under **Hilfe → Lizenz**, enter the licensee name and a 15-digit code to redeem it over HTTPS. Existing signed keys and activated licenses are verified offline.
 
 A perpetual license costs **€59.00** including all future updates. A subscription costs **€4.90 per month** and can be cancelled monthly. Prices include VAT where applicable. Contact Zetalon Studios at leander.volprich@web.de or zetalon-studios.com.
 

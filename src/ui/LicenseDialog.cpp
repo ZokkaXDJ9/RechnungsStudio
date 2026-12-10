@@ -4,14 +4,25 @@
 
 #include <QDialogButtonBox>
 #include <QFormLayout>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QVBoxLayout>
 
-LicenseDialog::LicenseDialog(QWidget *parent) : QDialog(parent)
+LicenseDialog::LicenseDialog(QWidget *parent)
+    : LicenseDialog(QUrl(QStringLiteral("https://62.68.75.53/v1/redeem")), parent)
+{
+}
+
+LicenseDialog::LicenseDialog(const QUrl &activationUrl, QWidget *parent)
+    : QDialog(parent), m_network(new QNetworkAccessManager(this)), m_activationUrl(activationUrl)
 {
     setWindowTitle(QStringLiteral("Lizenz"));
     resize(640, 560);
@@ -36,7 +47,7 @@ LicenseDialog::LicenseDialog(QWidget *parent) : QDialog(parent)
     m_name = new QLineEdit;
     m_name->setPlaceholderText(QStringLiteral("Name des Lizenznehmers, wie mit dem Schlüssel mitgeteilt"));
     m_key = new QPlainTextEdit;
-    m_key->setPlaceholderText(QStringLiteral("XXXXX-XXXXX-XXXXX-…"));
+    m_key->setPlaceholderText(QStringLiteral("12345-67890-12345"));
     m_key->setMaximumHeight(90);
     m_key->setTabChangesFocus(true);
     QFont mono(QStringLiteral("Consolas"));
@@ -44,22 +55,27 @@ LicenseDialog::LicenseDialog(QWidget *parent) : QDialog(parent)
     m_key->setFont(mono);
     auto *form = new QFormLayout;
     form->addRow(QStringLiteral("Lizenznehmer"), m_name);
-    form->addRow(QStringLiteral("Lizenzschlüssel"), m_key);
+    form->addRow(QStringLiteral("Aktivierungscode oder Lizenzschlüssel"), m_key);
 
     auto *hint = new QLabel(QStringLiteral(
         "Ohne Lizenz kann RechnungsStudio 30 Tage uneingeschränkt getestet werden. Danach – oder wenn ein Abo "
         "abgelaufen ist – bleiben alle vorhandenen Rechnungen zugänglich: ansehen, drucken, exportieren, Zahlungen "
         "erfassen und Datensicherung. Neue Rechnungen und Stornorechnungen können erst wieder mit gültiger Lizenz "
         "festgeschrieben werden. Der Schlüssel ist an den Namen des Lizenznehmers gebunden; Groß-/Kleinschreibung und "
-        "Leerzeichen spielen keine Rolle. Die Prüfung erfolgt offline."));
+        "Leerzeichen spielen keine Rolle. Bei einem 15-stelligen Code werden Lizenznehmer und Code bei der Aktivierung "
+        "per HTTPS an den Lizenzserver gesendet. Die weitere Prüfung erfolgt offline."));
     hint->setWordWrap(true);
     hint->setStyleSheet(QStringLiteral("QLabel { color: #5B6573; }"));
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Close);
-    buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("Aktivieren"));
+    m_activate = buttons->button(QDialogButtonBox::Ok);
+    m_activate->setText(QStringLiteral("Aktivieren"));
     buttons->button(QDialogButtonBox::Close)->setText(QStringLiteral("Schließen"));
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    connect(this, &QDialog::rejected, this, [this] {
+        if (m_pending) m_pending->abort();
+    });
 
     auto *v = new QVBoxLayout(this);
     v->addWidget(m_status);
@@ -87,8 +103,75 @@ void LicenseDialog::refresh()
 
 void LicenseDialog::accept()
 {
+    if (m_pending) return;
+    const QString name = m_name->text().simplified();
+    const QString entered = m_key->toPlainText();
+    QString code = entered;
+    code.removeIf([](QChar ch) { return ch.isSpace() || ch == QLatin1Char('-'); });
+    static const QRegularExpression shortCode(QStringLiteral("\\A[0-9]{15}\\z"));
+    if (shortCode.match(code).hasMatch()) {
+        if (name.isEmpty() || name.size() > 256) {
+            QMessageBox::warning(this, windowTitle(), QStringLiteral("Bitte den Namen des Lizenznehmers eingeben."));
+            return;
+        }
+        redeem(name, code);
+    } else {
+        activateKey(name, entered);
+    }
+}
+
+void LicenseDialog::redeem(const QString &name, const QString &code)
+{
+    if (!m_activationUrl.isValid() || m_activationUrl.scheme() != QLatin1String("https") ||
+        m_activationUrl.host().isEmpty() || !m_activationUrl.userInfo().isEmpty()) {
+        QMessageBox::warning(this, windowTitle(), QStringLiteral("Der Lizenzserver ist nicht korrekt eingerichtet."));
+        return;
+    }
+    QNetworkRequest request(m_activationUrl);
+    request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    request.setTransferTimeout(10000);
+    const QJsonObject data{{QStringLiteral("name"), name}, {QStringLiteral("code"), code}};
+    auto *reply = m_network->post(request, QJsonDocument(data).toJson(QJsonDocument::Compact));
+    m_pending = reply;
+    m_activate->setEnabled(false);
+    m_name->setEnabled(false);
+    m_key->setEnabled(false);
+    m_activate->setText(QStringLiteral("Aktivierung läuft…"));
+    connect(reply, &QNetworkReply::downloadProgress, reply, [reply](qint64 received, qint64 total) {
+        if (received > 4096 || total > 4096) reply->abort();
+    });
+    connect(reply, &QNetworkReply::finished, this, [this, reply, name] {
+        reply->deleteLater();
+        m_pending = nullptr;
+        m_activate->setEnabled(true);
+        m_name->setEnabled(true);
+        m_key->setEnabled(true);
+        m_activate->setText(QStringLiteral("Aktivieren"));
+        if (!isVisible()) return;
+
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (status == 200 && reply->error() == QNetworkReply::NoError) {
+            const auto body = reply->read(4097);
+            const auto key = QJsonDocument::fromJson(body).object().value(QStringLiteral("key")).toString();
+            if (body.size() <= 4096 && !key.isEmpty() && key.size() <= 256) {
+                activateKey(name, key);
+                return;
+            }
+        }
+        QString error = QStringLiteral("Der Lizenzserver ist derzeit nicht erreichbar. Bitte versuchen Sie es später erneut.");
+        if (status == 404)
+            error = QStringLiteral("Name und Aktivierungscode konnten nicht zugeordnet werden.");
+        else if (status == 429)
+            error = QStringLiteral("Zu viele Aktivierungsversuche. Bitte warten Sie eine Minute.");
+        QMessageBox::warning(this, windowTitle(), error);
+    });
+}
+
+void LicenseDialog::activateKey(const QString &name, const QString &key)
+{
     QString err;
-    if (!license::activate(m_name->text(), m_key->toPlainText(), &err)) {
+    if (!license::activate(name, key, &err)) {
         QMessageBox::warning(this, windowTitle(), err);
         return;
     }
