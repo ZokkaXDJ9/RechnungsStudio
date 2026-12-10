@@ -1,0 +1,47 @@
+﻿RechnungsStudio
+===============
+
+Rechnungsprogramm für Selbstständige, Freiberufler und Unternehmen.
+
+Beim ersten Start führt Sie ein Assistent durch die Einrichtung: Firmendaten,
+Steuernummer/USt-IdNr., Bankverbindung, Rechnungsnummernkreis, Logo und Design.
+Alle Angaben werden gespeichert und auf jeder Rechnung automatisch verwendet.
+
+Funktionen
+----------
+- Rechnungen mit Positionen (Pos., Beschreibung, Menge, Einheit, Einzelpreis, USt, Gesamt)
+- Live-Vorschau, Drucken, PDF/A-Export
+- E-Rechnung: ZUGFeRD/Factur-X (PDF/A-3, Profil EN 16931) und XRechnung 3.0
+- Pflichtangaben-Prüfung nach § 14 UStG, Kleinunternehmer (§ 19), Reverse Charge (§ 13b),
+  innergemeinschaftliche Lieferung, Ausfuhr, Kleinbetragsrechnung, Fremdwährung
+- GoBD: unveränderbare Festschreibung, Storno statt Löschen, Archiv mit SHA-256, Protokoll
+- Länderprüfung nach Leistungsart und Bestimmungsort (OSS, Sondergebiete, Hinweise)
+- CSV-Prüfexport mit index.xml und Archivdateien für die Betriebsprüfung
+- Kunden- und Artikelstamm, GiroCode (SEPA-QR), Deutsch/Englisch
+
+Lizenz und Updates
+------------------
+RechnungsStudio ist 30 Tage als Testversion verfügbar. Im anschließenden
+Lesemodus bleiben Ansicht, Druck, Export, Zahlungserfassung und Datensicherung
+verfügbar. Eine gültige Lizenz erlaubt Festschreibung und Storno.
+
+Kauf: 59,00 EUR einmalig für unbefristete Nutzung inklusive aller künftigen Updates.
+Abo: 4,90 EUR pro Monat, monatlich kündbar. Eine gegebenenfalls anfallende
+Umsatzsteuer ist in den Endpreisen enthalten.
+Kontakt: Zetalon Studios · leander.volprich@web.de · zetalon-studios.com
+
+Die Anwendung prüft beim Start bei GitHub, ob ein Update verfügbar ist.
+Unter Hilfe > Nach Updates suchen ist die Prüfung auch manuell möglich.
+Die Startprüfung lässt sich in den Einstellungen deaktivieren.
+
+Datenspeicherung
+----------------
+Alle Daten bleiben lokal auf diesem Computer:
+%APPDATA%\RechnungsStudio  (Datenbank, Archiv, Logo)
+Bitte erstellen Sie regelmäßig eine Datensicherung (Extras > Einstellungen > Daten & Sicherung).
+Rechnungen sind 8 Jahre aufzubewahren (§ 14b UStG, § 147 AO).
+
+Hinweis
+-------
+Die Software unterstützt bei der Einhaltung der gesetzlichen Vorgaben,
+ersetzt aber keine steuerliche Beratung.

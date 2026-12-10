@@ -1,0 +1,57 @@
+name: Build and verify
+run-name: Build · ${{ github.ref_name }} · ${{ github.run_number }}.${{ github.run_attempt }}
+
+on:
+  push:
+    branches: ['main']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: powershell
+    env:
+      QTDIR: C:\Qt\6.8.3\msvc2022_64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install build tools (CMake, Ninja, aqtinstall)
+        run: |
+          python -m venv .venv
+          .\.venv\Scripts\python.exe -m pip install --disable-pip-version-check -q -r requirements-tools.txt
+          if ($LASTEXITCODE -ne 0) { throw 'pip install failed' }
+      - name: Install Qt 6.8.3 (MSVC 2022 x64)
+        run: |
+          .\.venv\Scripts\aqt.exe install-qt windows desktop 6.8.3 win64_msvc2022_64 --outputdir C:\Qt
+          if ($LASTEXITCODE -ne 0) { throw 'Qt installation failed' }
+      - name: Install Inno Setup
+        run: |
+          if (-not (Test-Path 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe')) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
+          }
+      - name: Build, self-test and package
+        run: ./build-release.ps1 -SelfTest
+      - name: Validate PDF/A, ZUGFeRD and XRechnung
+        run: ./tools/validate-einvoice.ps1
+      - name: Upload setup and test output
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rechnungsstudio-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            dist/RechnungsStudio-Setup-*.exe
+            dist/SHA256SUMS.txt
+            artifacts/selftest/*.pdf
+            artifacts/selftest/*.xml
+            artifacts/selftest/*.png
+          if-no-files-found: warn
+          retention-days: 14

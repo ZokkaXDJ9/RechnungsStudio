@@ -1,0 +1,11 @@
+Qt 6.8.3 (Qt Core, Qt Gui, Qt Widgets, Qt PrintSupport, Qt Sql, Qt Svg)
+https://www.qt.io/  ·  Quellcode: https://download.qt.io/official_releases/qt/6.8/6.8.3/
+
+Copyright (C) The Qt Company Ltd. and other contributors.
+
+RechnungsStudio verwendet Qt unter der GNU Lesser General Public License v3
+(siehe Qt-LGPL-3.0.txt, ergänzt durch Qt-GPL-3.0.txt). Qt wird unverändert und
+dynamisch eingebunden; die Qt-Bibliotheken (Qt6*.dll, plugins/) im Programmordner
+können durch eigene, binärkompatible Builds ersetzt werden.
+
+Das Qt-SQL-Plugin enthält SQLite (Public Domain, siehe SQLite.txt).

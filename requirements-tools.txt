@@ -1,0 +1,4 @@
+# Build-Werkzeuge (nur Entwicklung, nicht Teil der Anwendung)
+aqtinstall==3.3.0
+cmake==4.5.1
+ninja==1.13.2

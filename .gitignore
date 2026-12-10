@@ -1,0 +1,11 @@
+build/
+dist/
+artifacts/
+.venv/
+.tools/
+.vs/
+.vscode/
+*.user
+CMakeUserPresets.json
+*.p256
+ausgestellte-lizenzen.csv
