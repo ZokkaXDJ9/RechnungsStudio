@@ -222,7 +222,10 @@ void SettingsDialog::accept()
         return;
     }
     Database &db = Database::instance();
-    db.saveCompany(s);
+    if (!db.saveCompany(s)) {
+        QMessageBox::warning(this, windowTitle(), QStringLiteral("Die Firmeneinstellungen konnten nicht gespeichert werden."));
+        return;
+    }
     Updater::setAutomaticCheckEnabled(m_updateCheck->isChecked());
     if (m_invoice->nextCounter() != db.nextCounter(QDate::currentDate())) db.setNextCounter(m_invoice->nextCounter());
     db.audit(QStringLiteral("Einstellungen geändert"), 0, QString());

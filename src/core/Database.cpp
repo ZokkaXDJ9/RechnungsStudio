@@ -154,11 +154,12 @@ bool Database::setValue(const QString &key, const QString &value)
 CompanySettings Database::company() const
 {
     const QByteArray json = value(QStringLiteral("company")).toUtf8();
-    CompanySettings c = CompanySettings::fromJson(QJsonDocument::fromJson(json).object());
-    if (c.introText.isEmpty()) c.introText = CompanySettings::defaultIntro(QStringLiteral("de"));
-    if (c.closingText.isEmpty()) c.closingText = CompanySettings::defaultClosing(QStringLiteral("de"));
-    if (c.introTextEn.isEmpty()) c.introTextEn = CompanySettings::defaultIntro(QStringLiteral("en"));
-    if (c.closingTextEn.isEmpty()) c.closingTextEn = CompanySettings::defaultClosing(QStringLiteral("en"));
+    const QJsonObject settings = QJsonDocument::fromJson(json).object();
+    CompanySettings c = CompanySettings::fromJson(settings);
+    if (!settings.value(QStringLiteral("introText")).isString()) c.introText = CompanySettings::defaultIntro(QStringLiteral("de"));
+    if (!settings.value(QStringLiteral("closingText")).isString()) c.closingText = CompanySettings::defaultClosing(QStringLiteral("de"));
+    if (!settings.value(QStringLiteral("introTextEn")).isString()) c.introTextEn = CompanySettings::defaultIntro(QStringLiteral("en"));
+    if (!settings.value(QStringLiteral("closingTextEn")).isString()) c.closingTextEn = CompanySettings::defaultClosing(QStringLiteral("en"));
     return c;
 }
 

@@ -1,64 +1,117 @@
 #include "PreviewWidget.h"
 #include "output/InvoiceRenderer.h"
 
-#include <QGraphicsDropShadowEffect>
-#include <QLabel>
+#include <QPaintEvent>
+#include <QPainter>
+#include <QPromise>
 #include <QScrollBar>
-#include <QVBoxLayout>
+#include <QThreadPool>
+#include <limits>
+#include <utility>
 
-PreviewWidget::PreviewWidget(QWidget *parent) : QScrollArea(parent)
+namespace {
+constexpr int kPageMargin = 18;
+constexpr double kPreviewDpi = 120.0;
+}
+
+PreviewWidget::PreviewWidget(QWidget *parent) : QAbstractScrollArea(parent)
 {
-    setWidgetResizable(true);
     setFrameShape(QFrame::NoFrame);
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_container = new QWidget;
-    m_container->setObjectName(QStringLiteral("previewContainer"));
-    m_container->setStyleSheet(QStringLiteral("#previewContainer { background: #E6E9EE; }"));
-    m_layout = new QVBoxLayout(m_container);
-    m_layout->setContentsMargins(18, 18, 18, 18);
-    m_layout->setSpacing(18);
-    setWidget(m_container);
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     setMinimumWidth(320);
+    viewport()->setAttribute(Qt::WA_OpaquePaintEvent);
+    connect(&m_render, &QFutureWatcherBase::finished, this, [this] {
+        m_rendering = false;
+        if (m_pendingInvoice) {
+            startRender();
+        } else if (m_render.future().resultCount() > 0) {
+            m_pages = m_render.future().takeResult();
+            updatePageGeometry();
+        }
+    });
+}
+
+PreviewWidget::~PreviewWidget()
+{
+    m_render.cancel();
 }
 
 void PreviewWidget::setInvoice(const Invoice &inv)
 {
-    InvoiceRenderer r(inv);
-    const double dpi = 150.0 * devicePixelRatioF();
-    m_pages = r.renderImages(dpi);
-    relayout();
+    m_pendingInvoice = inv;
+    if (m_rendering) {
+        m_render.cancel();
+    } else {
+        startRender();
+    }
+}
+
+void PreviewWidget::startRender()
+{
+    m_rendering = true;
+    Invoice invoice = std::move(*m_pendingInvoice);
+    m_pendingInvoice.reset();
+    QPromise<QList<QImage>> result;
+    result.start();
+    m_render.setFuture(result.future());
+    QThreadPool::globalInstance()->start([invoice = std::move(invoice), result = std::move(result)]() mutable {
+        if (!result.isCanceled()) {
+            InvoiceRenderer renderer(invoice);
+            auto pages = renderer.renderImages(kPreviewDpi, [&result] { return result.isCanceled(); });
+            result.addResult(std::move(pages));
+        }
+        result.finish();
+    });
 }
 
 void PreviewWidget::resizeEvent(QResizeEvent *e)
 {
-    QScrollArea::resizeEvent(e);
-    relayout();
+    QAbstractScrollArea::resizeEvent(e);
+    updatePageGeometry();
 }
 
-void PreviewWidget::relayout()
+void PreviewWidget::updatePageGeometry()
 {
-    const int scroll = verticalScrollBar()->value();
-    while (QLayoutItem *item = m_layout->takeAt(0)) {
-        delete item->widget();
-        delete item;
+    const QSize available = maximumViewportSize();
+    constexpr int readableWidth = 520;
+    const int widthForHeight = (available.height() - 2 * kPageMargin) * 210 / 297;
+    int width = qBound(1, qMax(readableWidth, widthForHeight), qMax(1, available.width() - 2 * kPageMargin));
+    auto contentHeight = [this](int pageHeight) -> qint64 {
+        return kPageMargin + qint64(m_pages.size()) * (pageHeight + kPageMargin);
+    };
+    auto pageHeight = [](int pageWidth) { return qRound(pageWidth * 297.0 / 210.0); };
+    auto *bar = verticalScrollBar();
+    // Aus der Breite ohne Scrollleiste ableiten, damit ihre Sichtbarkeit stabil bleibt.
+    const bool scroll = !m_pages.isEmpty() && contentHeight(pageHeight(width)) > available.height();
+    if (scroll) {
+        width = qMax(1, width - bar->sizeHint().width());
     }
-    const int w = qMax(200, viewport()->width() - 36);
-    const qreal dpr = devicePixelRatioF();
-    for (const QImage &img : m_pages) {
-        QImage scaled = img.scaledToWidth(qRound(w * dpr), Qt::SmoothTransformation);
-        scaled.setDevicePixelRatio(dpr);
-        auto *label = new QLabel;
-        label->setPixmap(QPixmap::fromImage(scaled));
-        label->setFixedSize(w, qRound(scaled.height() / dpr));
-        auto *shadow = new QGraphicsDropShadowEffect(label);
-        shadow->setBlurRadius(18);
-        shadow->setOffset(0, 3);
-        shadow->setColor(QColor(0, 0, 0, 60));
-        label->setGraphicsEffect(shadow);
-        m_layout->addWidget(label, 0, Qt::AlignHCenter);
+    m_pageSize = QSize(width, pageHeight(width));
+    const qint64 overflow = contentHeight(m_pageSize.height()) - available.height();
+    bar->setPageStep(available.height());
+    bar->setRange(0, scroll ? int(qBound(qint64(1), overflow, qint64(std::numeric_limits<int>::max()))) : 0);
+    viewport()->update();
+}
+
+void PreviewWidget::paintEvent(QPaintEvent *e)
+{
+    QPainter painter(viewport());
+    painter.fillRect(e->rect(), QColor(0xE6, 0xE9, 0xEE));
+    if (m_pages.isEmpty()) return;
+
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    const int x = (viewport()->width() - m_pageSize.width()) / 2;
+    const int offset = verticalScrollBar()->value();
+    const int stride = m_pageSize.height() + kPageMargin;
+    const qsizetype first = qMax<qint64>(0, qint64(e->rect().top()) + offset - kPageMargin) / stride;
+    for (qsizetype i = first; i < m_pages.size(); ++i) {
+        const qint64 y = kPageMargin + qint64(i) * stride - offset;
+        if (y - 1 > e->rect().bottom()) break;
+        const QRect page(QPoint(x, int(y)), m_pageSize);
+        painter.fillRect(page.adjusted(-1, -1, 1, 1), QColor(0xCC, 0xD3, 0xDC));
+        painter.drawImage(page, m_pages.at(i));
     }
-    m_layout->addStretch(1);
-    verticalScrollBar()->setValue(scroll);
 }
 
 Invoice PreviewWidget::sampleInvoice(const CompanySettings &s)

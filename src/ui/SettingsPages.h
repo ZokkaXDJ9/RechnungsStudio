@@ -14,6 +14,7 @@ class QLineEdit;
 class QPlainTextEdit;
 class QPushButton;
 class QSpinBox;
+class QTabWidget;
 class QTimer;
 class PreviewWidget;
 
@@ -109,6 +110,7 @@ private:
     QDoubleSpinBox *m_skonto;
     QComboBox *m_currency, *m_language, *m_unit, *m_supply, *m_einvoice;
     QPlainTextEdit *m_intro, *m_closing, *m_introEn, *m_closingEn;
+    QTabWidget *m_textTabs;
 };
 
 class DesignPage : public SettingsPage
@@ -126,6 +128,7 @@ public:
 
 private:
     void chooseLogo();
+    void chooseAccent();
     void setAccent(const QColor &c);
     void schedulePreview();
     void updatePreview();

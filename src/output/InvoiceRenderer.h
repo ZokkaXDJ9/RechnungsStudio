@@ -17,8 +17,9 @@ public:
     explicit InvoiceRenderer(const Invoice &invoice);
 
     // Erwartet einen aktiven Painter auf Seite 1. newPage() muss eine neue Seite beginnen.
-    int paint(QPainter &p, const std::function<void()> &newPage);
-    QList<QImage> renderImages(double dpi);
+    int paint(QPainter &p, const std::function<void()> &newPage,
+              const std::function<bool()> &cancelled = {});
+    QList<QImage> renderImages(double dpi, const std::function<bool()> &cancelled = {});
 
     // Pflichthinweise zur steuerlichen Behandlung (§ 14a UStG, § 19 UStG ...)
     static QString taxNote(const Invoice &inv, const QString &lang);
@@ -68,6 +69,7 @@ private:
     CompanySettings m_s;
     Totals m_totals;
     QString m_lang;
+    const QList<Column> m_columns;
     QImage m_logo;
     QByteArray m_svgLogo;
 

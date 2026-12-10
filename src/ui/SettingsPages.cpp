@@ -23,6 +23,7 @@
 #include <QPainter>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScreen>
 #include <QSpinBox>
 #include <QSplitter>
 #include <QSvgRenderer>
@@ -415,7 +416,7 @@ InvoiceSettingsPage::InvoiceSettingsPage(QWidget *parent) : SettingsPage(parent)
 
     auto *textBox = new QGroupBox(QStringLiteral("Standardtexte"));
     auto *tl = new QVBoxLayout(textBox);
-    auto *tabs = new QTabWidget;
+    m_textTabs = new QTabWidget;
     auto mk = [](QPlainTextEdit *&e) {
         e = new QPlainTextEdit;
         e->setMinimumHeight(64);
@@ -425,14 +426,14 @@ InvoiceSettingsPage::InvoiceSettingsPage(QWidget *parent) : SettingsPage(parent)
     auto *de = new QWidget;
     auto *def = new QFormLayout(de);
     def->addRow(QStringLiteral("Einleitung"), mk(m_intro));
-    def->addRow(QStringLiteral("Schluss"), mk(m_closing));
+    def->addRow(QStringLiteral("Schlusstext"), mk(m_closing));
     auto *en = new QWidget;
     auto *enf = new QFormLayout(en);
-    enf->addRow(QStringLiteral("Introduction"), mk(m_introEn));
-    enf->addRow(QStringLiteral("Closing"), mk(m_closingEn));
-    tabs->addTab(de, QStringLiteral("Deutsch"));
-    tabs->addTab(en, QStringLiteral("English"));
-    tl->addWidget(tabs);
+    enf->addRow(QStringLiteral("Einleitung"), mk(m_introEn));
+    enf->addRow(QStringLiteral("Schlusstext"), mk(m_closingEn));
+    m_textTabs->addTab(de, QStringLiteral("Deutsch"));
+    m_textTabs->addTab(en, QStringLiteral("Englisch"));
+    tl->addWidget(m_textTabs);
     v->addWidget(textBox);
     v->addStretch(1);
 
@@ -440,6 +441,9 @@ InvoiceSettingsPage::InvoiceSettingsPage(QWidget *parent) : SettingsPage(parent)
     connect(m_counter, &QSpinBox::valueChanged, this, &InvoiceSettingsPage::updatePreview);
     for (QSpinBox *s : {m_days, m_skontoDays}) connect(s, &QSpinBox::valueChanged, this, &SettingsPage::changed);
     connect(m_skonto, &QDoubleSpinBox::valueChanged, this, &SettingsPage::changed);
+    connect(m_language, &QComboBox::currentIndexChanged, this, [this] {
+        m_textTabs->setCurrentIndex(m_language->currentData() == QStringLiteral("en") ? 1 : 0);
+    });
     for (QComboBox *c : {m_currency, m_language, m_supply, m_einvoice})
         connect(c, &QComboBox::currentIndexChanged, this, &SettingsPage::changed);
     for (QPlainTextEdit *e : {m_intro, m_closing, m_introEn, m_closingEn})
@@ -473,10 +477,11 @@ void InvoiceSettingsPage::load(const CompanySettings &s)
     m_supply->setCurrentIndex(qBound(0, s.defaultSupplyType, m_supply->count() - 1));
     m_unit->setCurrentText(s.defaultUnit);
     selectData(m_einvoice, s.eInvoiceMode);
-    m_intro->setPlainText(s.introText.isEmpty() ? CompanySettings::defaultIntro(QStringLiteral("de")) : s.introText);
-    m_closing->setPlainText(s.closingText.isEmpty() ? CompanySettings::defaultClosing(QStringLiteral("de")) : s.closingText);
-    m_introEn->setPlainText(s.introTextEn.isEmpty() ? CompanySettings::defaultIntro(QStringLiteral("en")) : s.introTextEn);
-    m_closingEn->setPlainText(s.closingTextEn.isEmpty() ? CompanySettings::defaultClosing(QStringLiteral("en")) : s.closingTextEn);
+    m_textTabs->setCurrentIndex(s.language == QLatin1String("en") ? 1 : 0);
+    m_intro->setPlainText(s.introText);
+    m_closing->setPlainText(s.closingText);
+    m_introEn->setPlainText(s.introTextEn);
+    m_closingEn->setPlainText(s.closingTextEn);
     updatePreview();
 }
 
@@ -525,6 +530,7 @@ bool InvoiceSettingsPage::validate(QString *error) const
 
 DesignPage::DesignPage(QWidget *parent) : SettingsPage(parent)
 {
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     auto *split = new QSplitter(Qt::Horizontal);
     auto *left = new QWidget;
     auto *lv = new QVBoxLayout(left);
@@ -602,11 +608,11 @@ DesignPage::DesignPage(QWidget *parent) : SettingsPage(parent)
     split->setSizes({360, 520});
     auto *v = new QVBoxLayout(this);
     v->setContentsMargins(0, 0, 0, 0);
-    v->addWidget(split);
+    v->addWidget(split, 1);
 
     m_timer = new QTimer(this);
     m_timer->setSingleShot(true);
-    m_timer->setInterval(250);
+    m_timer->setInterval(50);
     connect(m_timer, &QTimer::timeout, this, &DesignPage::updatePreview);
 
     connect(choose, &QPushButton::clicked, this, &DesignPage::chooseLogo);
@@ -617,10 +623,7 @@ DesignPage::DesignPage(QWidget *parent) : SettingsPage(parent)
         m_removeLogo->setEnabled(false);
         schedulePreview();
     });
-    connect(m_colorBtn, &QPushButton::clicked, this, [this] {
-        const QColor c = QColorDialog::getColor(m_accent, this, QStringLiteral("Akzentfarbe wählen"));
-        if (c.isValid()) setAccent(c);
-    });
+    connect(m_colorBtn, &QPushButton::clicked, this, &DesignPage::chooseAccent);
     for (QComboBox *c : {m_logoPos, m_style}) connect(c, &QComboBox::currentIndexChanged, this, &DesignPage::schedulePreview);
     connect(m_logoHeight, &QSpinBox::valueChanged, this, &DesignPage::schedulePreview);
     connect(m_font, &QFontComboBox::currentFontChanged, this, &DesignPage::schedulePreview);
@@ -633,8 +636,29 @@ QString DesignPage::subtitle() const
     return QStringLiteral("Gestalten Sie Ihre Rechnungen – Logo, Farbe, Schrift und Vorlage.");
 }
 
+void DesignPage::chooseAccent()
+{
+    const QColor previous = m_accent;
+    QColorDialog dialog(previous, this);
+    dialog.setWindowTitle(QStringLiteral("Akzentfarbe wählen"));
+    dialog.setOption(QColorDialog::DontUseNativeDialog);
+    connect(&dialog, &QColorDialog::currentColorChanged, this, &DesignPage::setAccent);
+
+    // Den Farbdialog links neben der Vorschau platzieren, soweit der Bildschirm Platz bietet.
+    dialog.adjustSize();
+    const QRect screenArea = screen()->availableGeometry();
+    const QPoint previewOrigin = m_preview->mapToGlobal(QPoint(0, 0));
+    const int maxX = qMax(screenArea.left(), screenArea.right() + 1 - dialog.width());
+    const int maxY = qMax(screenArea.top(), screenArea.bottom() + 1 - dialog.height());
+    dialog.move(qBound(screenArea.left(), previewOrigin.x() - dialog.width() - 8, maxX),
+                qBound(screenArea.top(), previewOrigin.y(), maxY));
+
+    setAccent(dialog.exec() == QDialog::Accepted ? dialog.selectedColor() : previous);
+}
+
 void DesignPage::setAccent(const QColor &c)
 {
+    if (!c.isValid() || c == m_accent) return;
     m_accent = c;
     const QString text = c.lightness() > 150 ? QStringLiteral("#111827") : QStringLiteral("#FFFFFF");
     m_colorBtn->setText(c.name().toUpper());
@@ -720,7 +744,8 @@ void DesignPage::activated()
 void DesignPage::schedulePreview()
 {
     emit changed();
-    m_timer->start();
+    // Während des Ziehens im Farbdialog regelmäßig die jeweils letzte Farbe anzeigen.
+    if (!m_timer->isActive()) m_timer->start();
 }
 
 void DesignPage::updatePreview()

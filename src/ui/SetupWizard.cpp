@@ -24,7 +24,7 @@ public:
         auto *v = new QVBoxLayout(this);
         v->setContentsMargins(0, 0, 0, 0);
         if (qobject_cast<DesignPage *>(page)) {
-            v->addWidget(page);
+            v->addWidget(page, 1);
         } else {
             auto *scroll = new QScrollArea;
             scroll->setWidgetResizable(true);
@@ -215,7 +215,10 @@ void SetupWizard::accept()
         return;
     }
     Database &db = Database::instance();
-    db.saveCompany(s);
+    if (!db.saveCompany(s)) {
+        QMessageBox::warning(this, windowTitle(), QStringLiteral("Die Firmeneinstellungen konnten nicht gespeichert werden."));
+        return;
+    }
     db.setNextCounter(m_invoice->nextCounter());
     db.setSetupDone(true);
     db.audit(QStringLiteral("Einrichtung abgeschlossen"), 0, s.displayName());

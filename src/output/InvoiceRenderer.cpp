@@ -23,7 +23,7 @@ constexpr double kCarryRowH = 6.5;
 }
 
 InvoiceRenderer::InvoiceRenderer(const Invoice &invoice)
-    : m_inv(invoice), m_s(invoice.seller), m_totals(invoice.totals()), m_lang(invoice.language)
+    : m_inv(invoice), m_s(invoice.seller), m_totals(invoice.totals()), m_lang(invoice.language), m_columns(columns())
 {
     if (!m_s.logoFile.isEmpty() && QFile::exists(m_s.logoFile)) {
         if (m_s.logoFile.endsWith(QLatin1String(".svg"), Qt::CaseInsensitive)) {
@@ -186,7 +186,8 @@ QColor InvoiceRenderer::tint(double factor) const
 
 // ------------------------------------------------------------------ pages
 
-int InvoiceRenderer::paint(QPainter &p, const std::function<void()> &newPage)
+int InvoiceRenderer::paint(QPainter &p, const std::function<void()> &newPage,
+                          const std::function<bool()> &cancelled)
 {
     m_p = &p;
     m_newPage = newPage;
@@ -196,6 +197,7 @@ int InvoiceRenderer::paint(QPainter &p, const std::function<void()> &newPage)
     p.setRenderHint(QPainter::SmoothPixmapTransform, true);
 
     for (int pass = 0; pass < 2; ++pass) {
+        if (cancelled && cancelled()) return 0;
         m_dry = pass == 0;
         m_page = 0;
         m_running = 0;
@@ -203,6 +205,7 @@ int InvoiceRenderer::paint(QPainter &p, const std::function<void()> &newPage)
         drawFirstPageHeader();
         drawTableHeader();
         for (int i = 0; i < m_inv.items.size(); ++i) {
+            if (cancelled && cancelled()) return 0;
             const double h = itemRowHeight(i);
             if (m_y + h > kContentBottom - kCarryRowH && i > 0) {
                 drawCarryRow(L("Zwischensumme (Übertrag)", "Subtotal (carried forward)"), m_running);
@@ -233,9 +236,8 @@ int InvoiceRenderer::paint(QPainter &p, const std::function<void()> &newPage)
     return m_pages;
 }
 
-QList<QImage> InvoiceRenderer::renderImages(double dpi)
+QList<QImage> InvoiceRenderer::renderImages(double dpi, const std::function<bool()> &cancelled)
 {
-    QList<QImage> pages;
     const int w = qRound(210.0 / 25.4 * dpi);
     const int h = qRound(297.0 / 25.4 * dpi);
     const int dpm = qRound(dpi / 0.0254);
@@ -249,13 +251,14 @@ QList<QImage> InvoiceRenderer::renderImages(double dpi)
     QList<QImage> done;
     QImage current = makePage();
     QPainter p(&current);
-    paint(p, [&]() {
+    const int pageCount = paint(p, [&]() {
         p.end();
         done.append(current);
         current = makePage();
         p.begin(&current);
-    });
+    }, cancelled);
     p.end();
+    if (pageCount == 0) return {};
     done.append(current);
     return done;
 }
@@ -405,7 +408,7 @@ void InvoiceRenderer::drawFirstPageHeader()
     QString t = title(m_inv);
     if (!draft) t += L(" Nr. ", " No. ") + m_inv.number;
     const QFont tf = font(16, QFont::Bold);
-    text(tf, m_s.style == 2 ? kText : m_s.accentColor, kLeft, m_y, kWidth, 9, Qt::AlignLeft | Qt::AlignTop, t);
+    text(tf, m_s.accentColor, kLeft, m_y, kWidth, 9, Qt::AlignLeft | Qt::AlignTop, t);
     m_y += textHeight(tf, kWidth, t) + 1.2;
     if (m_inv.kind == InvoiceKind::Cancellation) {
         const QString ref = L("zur Rechnung Nr. %1 vom %2", "for invoice no. %1 dated %2")
@@ -544,7 +547,7 @@ QList<InvoiceRenderer::Column> InvoiceRenderer::columns() const
 
 void InvoiceRenderer::drawTableHeader()
 {
-    const QList<Column> cols = columns();
+    const auto &cols = m_columns;
     const double h = kHeaderRowH;
     QColor tc = kText;
     QFont f = font(8, QFont::Bold);
@@ -581,7 +584,7 @@ void InvoiceRenderer::drawCarryRow(const QString &label, qint64 cents)
 
 double InvoiceRenderer::itemRowHeight(int index) const
 {
-    const QList<Column> cols = columns();
+    const auto &cols = m_columns;
     const double w = cols[1].width - 2 * kPad;
     const QString desc = m_inv.items.at(index).description.trimmed();
     const QString head = desc.section(QLatin1Char('\n'), 0, 0);
@@ -594,7 +597,7 @@ double InvoiceRenderer::itemRowHeight(int index) const
 void InvoiceRenderer::drawItemRow(int index, double rowH, bool zebra)
 {
     const InvoiceItem &it = m_inv.items.at(index);
-    const QList<Column> cols = columns();
+    const auto &cols = m_columns;
     if (m_s.style == 0 && zebra) fill(kLeft, m_y, kWidth, rowH, tint(0.94));
     if (m_s.style != 0) line(kLeft, m_y + rowH, kRight, m_y + rowH, kLine, 0.18);
 

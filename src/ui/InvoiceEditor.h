@@ -17,6 +17,7 @@ class QPlainTextEdit;
 class QPushButton;
 class QSpinBox;
 class QTableWidget;
+class QTableWidgetItem;
 class QTimer;
 class PreviewWidget;
 
@@ -50,7 +51,7 @@ private:
     void customerSelected();
     void suggestTax();
     void refreshTable();
-    void syncFromTable();
+    void syncFromTable(QTableWidgetItem *cell);
     void updateTotals();
     void updateState();
     void schedulePreview();

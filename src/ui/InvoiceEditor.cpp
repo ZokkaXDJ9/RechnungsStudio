@@ -334,7 +334,7 @@ InvoiceEditor::InvoiceEditor(const Invoice &inv, QWidget *parent) : QDialog(pare
 
     m_timer = new QTimer(this);
     m_timer->setSingleShot(true);
-    m_timer->setInterval(350);
+    m_timer->setInterval(120);
     connect(m_timer, &QTimer::timeout, this, [this] {
         collect();
         if (!m_taxManual && !m_readOnly && taxrules::suggest(m_inv, m_company, m_volumes) != m_inv.tax) {
@@ -544,20 +544,29 @@ QWidget *InvoiceEditor::buildForm()
         suggestTax();
         changed();
     });
-    connect(m_currency, &QComboBox::currentIndexChanged, this, changed);
+    connect(m_currency, &QComboBox::currentIndexChanged, this, [this, changed] {
+        if (m_loading) return;
+        refreshTable();
+        changed();
+    });
     connect(m_language, &QComboBox::currentIndexChanged, this, [this, changed] {
         if (m_loading) return;
         const QString lang = m_language->currentData().toString();
         const QString oldIntro = lang == QLatin1String("en") ? m_company.introText : m_company.introTextEn;
         const QString oldClosing = lang == QLatin1String("en") ? m_company.closingText : m_company.closingTextEn;
-        if (m_intro->toPlainText().trimmed() == oldIntro.trimmed() || m_intro->toPlainText().trimmed().isEmpty())
+        if (m_intro->toPlainText().trimmed() == oldIntro.trimmed())
             m_intro->setPlainText(lang == QLatin1String("en") ? m_company.introTextEn : m_company.introText);
-        if (m_closing->toPlainText().trimmed() == oldClosing.trimmed() || m_closing->toPlainText().trimmed().isEmpty())
+        if (m_closing->toPlainText().trimmed() == oldClosing.trimmed())
             m_closing->setPlainText(lang == QLatin1String("en") ? m_company.closingTextEn : m_company.closingText);
         changed();
     });
-    connect(m_subject, &QLineEdit::textChanged, this, changed);
-    connect(m_reference, &QLineEdit::textChanged, this, changed);
+    for (QLineEdit *field : {m_subject, m_reference}) {
+        connect(field, &QLineEdit::textChanged, this, [this] {
+            if (m_loading) return;
+            m_dirty = true;
+            schedulePreview();
+        });
+    }
     return box;
 }
 
@@ -697,17 +706,14 @@ void InvoiceEditor::applyTreatment(TaxTreatment t)
     // Steuersätze an die Behandlung anpassen: OSS -> Regelsatz des Bestimmungslandes, sonst Standardsatz
     const taxrules::Destination d = taxrules::destination(m_inv);
     const QList<double> dest = taxrules::destinationVatRates(d, m_inv.supplyDate());
-    bool changed = false;
     for (InvoiceItem &it : m_inv.items) {
         if (t == TaxTreatment::Oss && !dest.isEmpty() && !dest.contains(it.vatRate)) {
             it.vatRate = dest.first();
-            changed = true;
         } else if (t == TaxTreatment::Standard && it.vatRate != 19.0 && it.vatRate != 7.0 && it.vatRate != 0.0) {
             it.vatRate = m_company.defaultVatRate;
-            changed = true;
         }
     }
-    if (changed) refreshTable();
+    refreshTable();
 }
 
 QWidget *InvoiceEditor::buildItems()
@@ -814,10 +820,7 @@ QWidget *InvoiceEditor::buildItems()
         a = dlg.article();
         Database::instance().saveArticle(a);
     });
-    connect(m_table, &QTableWidget::itemChanged, this, [this] {
-        if (m_loading) return;
-        syncFromTable();
-    });
+    connect(m_table, &QTableWidget::itemChanged, this, &InvoiceEditor::syncFromTable);
     return box;
 }
 
@@ -844,6 +847,7 @@ QWidget *InvoiceEditor::buildTexts()
 
 void InvoiceEditor::reloadCustomers(qint64 selectId)
 {
+    const bool wasLoading = m_loading;
     m_loading = true;
     m_customer->clear();
     m_customer->addItem(QStringLiteral("— Kunde auswählen —"), 0);
@@ -859,7 +863,7 @@ void InvoiceEditor::reloadCustomers(qint64 selectId)
     }
     m_customer->setCurrentIndex(sel);
     if (m_customer->lineEdit()) m_customer->lineEdit()->setCursorPosition(0);
-    m_loading = false;
+    m_loading = wasLoading;
 }
 
 void InvoiceEditor::customerSelected()
@@ -997,24 +1001,20 @@ void InvoiceEditor::refreshTable()
     updateTotals();
 }
 
-void InvoiceEditor::syncFromTable()
+void InvoiceEditor::syncFromTable(QTableWidgetItem *cell)
 {
-    QList<InvoiceItem> items;
-    for (int r = 0; r < m_table->rowCount(); ++r) {
-        InvoiceItem it;
-        it.description = m_table->item(r, ColDesc)->data(Qt::EditRole).toString();
-        it.quantity = m_table->item(r, ColQty)->data(Qt::EditRole).toDouble();
-        it.unit = m_table->item(r, ColUnit)->data(Qt::EditRole).toString();
-        it.unitPriceCents = fmt::roundHalfUp(m_table->item(r, ColPrice)->data(Qt::EditRole).toDouble() * 100.0);
-        it.vatRate = m_table->item(r, ColVat)->data(Qt::EditRole).toDouble();
-        items << it;
-    }
-    m_inv.items = items;
+    if (m_loading || m_readOnly) return;
+    const int row = cell->row();
+    InvoiceItem &it = m_inv.items[row];
+    it.description = m_table->item(row, ColDesc)->data(Qt::EditRole).toString();
+    it.quantity = m_table->item(row, ColQty)->data(Qt::EditRole).toDouble();
+    it.unit = m_table->item(row, ColUnit)->data(Qt::EditRole).toString();
+    it.unitPriceCents = fmt::roundHalfUp(m_table->item(row, ColPrice)->data(Qt::EditRole).toDouble() * 100.0);
+    it.vatRate = m_table->item(row, ColVat)->data(Qt::EditRole).toDouble();
     m_dirty = true;
     m_loading = true;
-    for (int r = 0; r < items.size(); ++r)
-        m_table->item(r, ColTotal)->setText(fmt::money(items[r].netCents(), m_currency->currentText(), QStringLiteral("de")));
-    m_table->resizeRowsToContents();
+    m_table->item(row, ColTotal)->setText(fmt::money(it.netCents(), m_currency->currentText(), QStringLiteral("de")));
+    if (cell->column() == ColDesc) m_table->resizeRowToContents(row);
     m_loading = false;
     updateTotals();
     schedulePreview();
@@ -1103,7 +1103,7 @@ void InvoiceEditor::updateState()
     if (!m_readOnly && suggested != t)
         hint += QStringLiteral(" Vorschlag laut Prüfung: „%1“.").arg(taxTreatmentName(suggested));
     m_taxHint->setText(hint);
-    if (!m_loading) refreshTable();
+    updateTotals();
 }
 
 void InvoiceEditor::schedulePreview()
@@ -1252,8 +1252,17 @@ void InvoiceEditor::savePdfAs(const Invoice &inv, QWidget *parent)
     const QString base = inv.isFinal() ? fmt::sanitizeFileName(InvoiceRenderer::title(inv) + QLatin1Char('_') + inv.number)
                                        : QStringLiteral("Rechnungsentwurf");
     const QString dir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-    const QString path = QFileDialog::getSaveFileName(parent, QStringLiteral("PDF speichern"), dir + QLatin1Char('/') + base + QStringLiteral(".pdf"),
-                                                      QStringLiteral("PDF-Dokument (*.pdf)"));
+    QFileDialog dialog(parent);
+    dialog.setOption(QFileDialog::DontUseNativeDialog);
+    dialog.setWindowTitle(QStringLiteral("PDF speichern"));
+    dialog.setAcceptMode(QFileDialog::AcceptSave);
+    dialog.setFileMode(QFileDialog::AnyFile);
+    dialog.setNameFilter(QStringLiteral("PDF-Dokument (*.pdf)"));
+    dialog.setDefaultSuffix(QStringLiteral("pdf"));
+    dialog.setDirectory(!dir.isEmpty() && QFileInfo(dir).isDir() ? dir : QDir::homePath());
+    dialog.selectFile(base + QStringLiteral(".pdf"));
+    if (dialog.exec() != QDialog::Accepted) return;
+    const QString path = dialog.selectedFiles().value(0);
     if (path.isEmpty()) return;
     if (isArchiveDestination(path, inv.pdfFile)) {
         QMessageBox::warning(parent, QStringLiteral("PDF speichern"), QStringLiteral("Bitte wählen Sie einen Zielpfad außerhalb des Archivs."));
