@@ -29,7 +29,10 @@ InvoiceRenderer::InvoiceRenderer(const Invoice &invoice)
     if (!m_s.logoFile.isEmpty() && QFile::exists(m_s.logoFile)) {
         if (m_s.logoFile.endsWith(QLatin1String(".svg"), Qt::CaseInsensitive)) {
             QFile f(m_s.logoFile);
-            if (f.open(QIODevice::ReadOnly)) m_svgLogo = f.readAll();
+            if (f.open(QIODevice::ReadOnly)) {
+                const QByteArray svg = f.readAll();
+                if (!QSvgRenderer(svg).defaultSize().isEmpty()) m_svgLogo = svg;
+            }
         } else {
             QImage src(m_s.logoFile);
             if (!src.isNull()) {
@@ -352,22 +355,29 @@ void InvoiceRenderer::drawFirstPageHeader()
         line(4, 148.5, 11, 148.5, kMuted, 0.2);
     }
 
-    // Kopf: Logo bzw. Firmenname
-    const QRectF logoArea(logoRight ? kRight - 85 : kLeft, 12, 85, logoH);
+    double textLeft = kLeft;
+    double nameWidth = kWidth;
+    double dividerY = 40;
     if (hasLogo) {
-        drawLogo(logoArea, logoRight);
-    } else {
-        const Qt::Alignment align = (logoRight ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignTop;
-        QStringList sub;
-        if (!m_s.ownerName.isEmpty() && m_s.ownerName != m_s.companyName) sub << m_s.ownerName;
-        if (!m_s.website.isEmpty()) sub << m_s.website;
-        const double nameHeight = headerText(font(m_s.style == 1 ? 19 : 18, QFont::Bold), m_s.accentColor,
-                                             QRectF(kLeft, 13, kWidth, sub.isEmpty() ? 26 : 17), align, m_s.displayName());
-        const double subTop = qMax(22.5, 13 + nameHeight + 1.0);
-        headerText(font(8.5), kMuted, QRectF(kLeft, subTop, kWidth, 39 - subTop), align,
-                   sub.join(QStringLiteral("  ·  ")));
+        constexpr double logoW = 72;
+        constexpr double gap = 7;
+        const QRectF area(logoRight ? kRight - logoW : kLeft, 12, logoW, logoH);
+        drawLogo(area, logoRight);
+        nameWidth -= logoW + gap;
+        if (!logoRight) textLeft += logoW + gap;
+        dividerY = qMax(dividerY, area.bottom() + 1);
     }
-    if (m_s.style == 1) line(kLeft, 40, kRight, 40, m_s.accentColor, 0.35);
+    const bool textRight = hasLogo ? !logoRight : logoRight;
+    const Qt::Alignment align = (textRight ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignTop;
+    QStringList sub;
+    if (!m_s.ownerName.isEmpty() && m_s.ownerName != m_s.companyName) sub << m_s.ownerName;
+    if (!m_s.website.isEmpty()) sub << m_s.website;
+    const double nameHeight = headerText(font(m_s.style == 1 ? 19 : 18, QFont::Bold), m_s.accentColor,
+                                         QRectF(textLeft, 13, nameWidth, sub.isEmpty() ? 26 : 17), align, m_s.displayName());
+    const double subTop = qMax(22.5, 13 + nameHeight + 1.0);
+    headerText(font(8.5), kMuted, QRectF(textLeft, subTop, nameWidth, 39 - subTop), align,
+               sub.join(QStringLiteral("  ·  ")));
+    if (m_s.style == 1) line(kLeft, dividerY, kRight, dividerY, m_s.accentColor, 0.35);
 
     // Rücksendeangabe (Absenderzeile) im Anschriftfeld
     if (m_s.showSenderLine) {
@@ -414,8 +424,12 @@ void InvoiceRenderer::drawFirstPageHeader()
     if (!m_inv.customer.vatId.isEmpty()) info << qMakePair(L("Ihre USt-IdNr.", "Your VAT ID"), m_inv.customer.vatId);
     if (!m_inv.buyerReference.isEmpty()) info << qMakePair(L("Ihre Referenz", "Your reference"), m_inv.buyerReference);
     if (!m_inv.incoterms.trimmed().isEmpty()) info << qMakePair(L("Lieferbedingung", "Delivery terms"), m_inv.incoterms.trimmed());
-    if (m_totals.grossCents > 0)
-        info << qMakePair(L("Zahlbar bis", "Payment due"), fmt::date(m_inv.dueDate(), m_lang));
+    if (m_totals.grossCents > 0) {
+        if (m_inv.payableFrom.isValid())
+            info << qMakePair(L("Zahlbar ab", "Payable from"), fmt::date(m_inv.payableFrom, m_lang));
+        else
+            info << qMakePair(L("Zahlbar bis", "Payment due"), fmt::date(m_inv.dueDate(), m_lang));
+    }
     if (!m_s.ownerName.isEmpty()) info << qMakePair(L("Ansprechpartner", "Contact"), m_s.ownerName);
 
     const double ix = 125, labelW = 29, valW = kRight - ix - labelW;
@@ -808,7 +822,11 @@ QString InvoiceRenderer::paymentText() const
     } else if (gross == 0) {
         t = L("Es ist keine Zahlung erforderlich.", "No payment is required.");
     } else {
-        if (m_inv.paymentDays <= 0)
+        if (m_inv.payableFrom.isValid())
+            t = L("Bitte überweisen Sie den Gesamtbetrag von %1 ab dem %2 ohne Abzug unter Angabe der Rechnungsnummer %3.",
+                  "Please transfer the total amount of %1 on or after %2 without deduction, quoting invoice number %3.")
+                    .arg(amount, fmt::date(m_inv.payableFrom, m_lang), number);
+        else if (m_inv.paymentDays <= 0)
             t = L("Bitte überweisen Sie den Gesamtbetrag von %1 sofort ohne Abzug unter Angabe der Rechnungsnummer %2.",
                   "Please transfer the total amount of %1 immediately without deduction, quoting invoice number %2.")
                     .arg(amount, number);

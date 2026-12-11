@@ -77,7 +77,12 @@ ValidationResult checkInvoice(const Invoice &inv, const CompanySettings &seller,
         r.errors << QStringLiteral("Das Ausstellungsdatum fehlt (§ 14 Abs. 4 Nr. 3 UStG).");
     if (inv.hasServicePeriod() && inv.serviceTo < inv.serviceFrom)
         r.errors << QStringLiteral("Das Ende des Leistungszeitraums liegt vor dessen Beginn.");
-    if (inv.paymentDays < 0) r.errors << QStringLiteral("Das Zahlungsziel darf nicht negativ sein.");
+    if (inv.payableFrom.isValid()) {
+        if (inv.skontoPercent > 0 && inv.skontoDays > 0 && inv.date.addDays(inv.skontoDays) < inv.payableFrom)
+            r.errors << QStringLiteral("Die Skontofrist endet vor dem Datum „Zahlbar ab“.");
+    } else if (inv.paymentDays < 0) {
+        r.errors << QStringLiteral("Das Zahlungsziel darf nicht negativ sein.");
+    }
 
     if (seller.smallBusiness && inv.tax == TaxTreatment::Standard && t.taxCents != 0)
         r.errors << QStringLiteral("Als Kleinunternehmer (§ 19 UStG) darf keine Umsatzsteuer ausgewiesen werden – sonst wird sie "

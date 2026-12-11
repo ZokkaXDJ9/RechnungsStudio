@@ -74,8 +74,9 @@ private:
     QComboBox *m_customer;
     QPushButton *m_newCustomer, *m_editCustomer;
     QLabel *m_customerInfo, *m_numberLabel, *m_dueLabel, *m_totals, *m_taxHint;
-    QDateEdit *m_date, *m_serviceFrom, *m_serviceTo;
+    QDateEdit *m_date, *m_serviceFrom, *m_serviceTo, *m_payableFrom;
     QCheckBox *m_period, *m_realEstate;
+    QComboBox *m_paymentMode;
     QSpinBox *m_days, *m_skontoDays;
     QDoubleSpinBox *m_skonto, *m_eurRate;
     QComboBox *m_tax, *m_currency, *m_language, *m_supply, *m_shipCountry;

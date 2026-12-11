@@ -306,6 +306,23 @@ static int runDemo(const QString &outDir)
     northernIreland.items << item(QStringLiteral("Temperature data logger"), 3, QStringLiteral("Stk."), 22000, 19);
     finish(northernIreland, QStringLiteral("14_nordirland_xi"));
 
+    CompanySettings leftLogo = s;
+    leftLogo.logoPosition = 1;
+    leftLogo.companyName = QStringLiteral("Musterwerkstatt für Gestaltung und Illustration");
+    db.saveCompany(leftLogo);
+    Invoice deferred = make(de);
+    deferred.payableFrom = deferred.date.addDays(24);
+    deferred.items << item(QStringLiteral("Entwurf und Produktion"), 1, QStringLiteral("Stk."), 45000, 19);
+    check(deferred, QStringLiteral("16a_skonto_vor_zahlungsbeginn"), {}, false);
+    deferred.skontoPercent = 0;
+    deferred.skontoDays = 0;
+    finish(deferred, QStringLiteral("16_logo_links_zahlbar_ab"));
+    const Invoice reloaded = db.invoice(deferred.id);
+    if (reloaded.payableFrom != deferred.payableFrom || reloaded.dueDate().isValid()) {
+        qCritical("Zahlungsbeginn wurde beim Festschreiben nicht gespeichert.");
+        passed = false;
+    }
+
     // Kleinunternehmer, Stil "Klassisch", ohne Logo
     CompanySettings smallSeller = s;
     smallSeller.smallBusiness = true;

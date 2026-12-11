@@ -333,7 +333,9 @@ QByteArray generateCii(const Invoice &original, Profile profile)
 
     x.start("ram:SpecifiedTradePaymentTerms");
     QString terms;
-    if (inv.paymentDays <= 0) terms = QStringLiteral("Zahlbar sofort ohne Abzug.");
+    if (inv.payableFrom.isValid())
+        terms = QStringLiteral("Zahlbar ab %1 ohne Abzug.").arg(fmt::date(inv.payableFrom, QStringLiteral("de")));
+    else if (inv.paymentDays <= 0) terms = QStringLiteral("Zahlbar sofort ohne Abzug.");
     else terms = QStringLiteral("Zahlbar bis %1 ohne Abzug.").arg(fmt::date(inv.dueDate(), QStringLiteral("de")));
     if (inv.skontoPercent > 0 && inv.skontoDays > 0) {
         // XRechnung-Konvention für Skonto (Kapitel "Skonto" der KoSIT-Spezifikation)
@@ -342,7 +344,7 @@ QByteArray generateCii(const Invoice &original, Profile profile)
                      .arg(QString::number(inv.skontoPercent, 'f', 2));
     }
     x.el("ram:Description", terms);
-    x.date("ram:DueDateDateTime", inv.dueDate());
+    if (const QDate due = inv.dueDate(); due.isValid()) x.date("ram:DueDateDateTime", due);
     x.end();
 
     x.start("ram:SpecifiedTradeSettlementHeaderMonetarySummation");

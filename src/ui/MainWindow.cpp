@@ -330,7 +330,7 @@ void MainWindow::refreshInvoices()
         if (r.status == InvoiceStatus::Final && r.kind == InvoiceKind::Invoice) {
             open += r.grossCents;
             ++openCount;
-            if (r.dueDate < today) { overdue += r.grossCents; ++overdueCount; }
+            if (r.dueDate.isValid() && r.dueDate < today) { overdue += r.grossCents; ++overdueCount; }
         }
     }
     const QString de = QStringLiteral("de");
@@ -346,8 +346,8 @@ void MainWindow::refreshInvoices()
     const qint64 keep = currentInvoiceId();
     m_invoices->setRowCount(0);
     for (const InvoiceRow &r : rows) {
-        const bool isOverdue = r.status == InvoiceStatus::Final && r.kind == InvoiceKind::Invoice && r.dueDate < today &&
-                               r.grossCents > 0;
+        const bool isOverdue = r.status == InvoiceStatus::Final && r.kind == InvoiceKind::Invoice &&
+                               r.dueDate.isValid() && r.dueDate < today && r.grossCents > 0;
         switch (filter) {
         case 1: if (r.status != InvoiceStatus::Draft) continue; break;
         case 2: if (r.status != InvoiceStatus::Final) continue; break;
@@ -655,6 +655,7 @@ void MainWindow::cancelInvoice()
         copy.serviceFrom = orig.serviceFrom;
         copy.serviceTo = orig.serviceTo;
         copy.paymentDays = orig.paymentDays;
+        copy.payableFrom = orig.payableFrom;
         copy.skontoPercent = orig.skontoPercent;
         copy.skontoDays = orig.skontoDays;
         copy.realEstateNotice = orig.realEstateNotice;

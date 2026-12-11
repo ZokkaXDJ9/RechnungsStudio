@@ -171,6 +171,7 @@ struct Invoice {
     QDate serviceFrom = QDate::currentDate();
     QDate serviceTo;                        // gültig => Leistungszeitraum
     int paymentDays = 14;
+    QDate payableFrom;                      // Zahlungsbeginn ohne Frist, falls gesetzt
     TaxTreatment tax = TaxTreatment::Standard;
     SupplyType supply = SupplyType::Services;
     // abweichende Lieferanschrift / Bestimmungsort (EN 16931 BG-13)
@@ -211,7 +212,7 @@ struct Invoice {
     bool isFinal() const { return status != InvoiceStatus::Draft; }
     bool hasServicePeriod() const { return serviceTo.isValid() && serviceTo != serviceFrom; }
     QDate supplyDate() const { return hasServicePeriod() ? serviceTo : serviceFrom; }
-    QDate dueDate() const { return date.addDays(paymentDays); }
+    QDate dueDate() const { return payableFrom.isValid() ? QDate() : date.addDays(paymentDays); }
     // Land/PLZ/Ort, in das geliefert bzw. an dem die Leistung empfangen wird
     bool usesDeliveryAddress() const { return supply == SupplyType::Goods && shipTo; }
     QString destinationCountry() const { return usesDeliveryAddress() ? shipCountry : customer.country; }

@@ -415,13 +415,23 @@ QWidget *InvoiceEditor::buildForm()
     srow->addWidget(m_period);
     srow->addWidget(m_serviceTo);
     srow->addStretch(1);
+    m_paymentMode = new QComboBox;
+    m_paymentMode->setAccessibleName(QStringLiteral("Zahlungsziel"));
+    m_paymentMode->addItem(QStringLiteral("Zahlbar bis"), false);
+    m_paymentMode->addItem(QStringLiteral("Zahlbar ab"), true);
+    m_payableFrom = new QDateEdit;
+    m_payableFrom->setCalendarPopup(true);
+    m_payableFrom->setDisplayFormat(QStringLiteral("dd.MM.yyyy"));
+    m_payableFrom->setAccessibleName(QStringLiteral("Zahlbar ab"));
     m_days = new QSpinBox;
     m_days->setRange(0, 365);
     m_days->setSuffix(QStringLiteral(" Tage"));
     m_dueLabel = new QLabel;
     auto *drow = new QHBoxLayout;
+    drow->addWidget(m_paymentMode);
     drow->addWidget(m_days);
     drow->addWidget(m_dueLabel);
+    drow->addWidget(m_payableFrom);
     drow->addStretch(1);
     m_skonto = new QDoubleSpinBox;
     m_skonto->setRange(0, 20);
@@ -516,7 +526,7 @@ QWidget *InvoiceEditor::buildForm()
         updateState();
         schedulePreview();
     };
-    for (QDateEdit *d : {m_serviceFrom, m_serviceTo}) connect(d, &QDateEdit::dateChanged, this, changed);
+    for (QDateEdit *d : {m_serviceFrom, m_serviceTo, m_payableFrom}) connect(d, &QDateEdit::dateChanged, this, changed);
     connect(m_date, &QDateEdit::dateChanged, this, [this, changed](const QDate &d) {
         if (m_loading) return;
         // Leistungsdatum folgt dem Rechnungsdatum, solange es nicht abweichend gesetzt wurde
@@ -525,6 +535,7 @@ QWidget *InvoiceEditor::buildForm()
     });
     connect(m_period, &QCheckBox::toggled, this, changed);
     connect(m_realEstate, &QCheckBox::toggled, this, changed);
+    connect(m_paymentMode, &QComboBox::currentIndexChanged, this, changed);
     connect(m_days, &QSpinBox::valueChanged, this, changed);
     connect(m_skontoDays, &QSpinBox::valueChanged, this, changed);
     connect(m_skonto, &QDoubleSpinBox::valueChanged, this, changed);
@@ -902,6 +913,8 @@ void InvoiceEditor::loadToUi()
     m_period->setChecked(m_inv.hasServicePeriod());
     m_serviceTo->setDate(m_inv.serviceTo.isValid() ? m_inv.serviceTo : m_serviceFrom->date());
     m_days->setValue(m_inv.paymentDays);
+    m_paymentMode->setCurrentIndex(m_paymentMode->findData(m_inv.payableFrom.isValid()));
+    m_payableFrom->setDate(m_inv.payableFrom.isValid() ? m_inv.payableFrom : m_inv.dueDate());
     m_skonto->setValue(m_inv.skontoPercent);
     m_skontoDays->setValue(m_inv.skontoDays);
     m_tax->setCurrentIndex(m_tax->findData(static_cast<int>(m_inv.tax)));
@@ -940,6 +953,7 @@ void InvoiceEditor::collect()
         m_volumes = Database::instance().volumesFor(m_inv.supplyDate(), m_inv.id);
     }
     m_inv.paymentDays = m_days->value();
+    m_inv.payableFrom = m_paymentMode->currentData().toBool() ? m_payableFrom->date() : QDate();
     m_inv.skontoPercent = m_skonto->value();
     m_inv.skontoDays = m_skontoDays->value();
     m_inv.tax = static_cast<TaxTreatment>(m_tax->currentData().toInt());
@@ -1061,7 +1075,11 @@ void InvoiceEditor::updateState()
     const TaxTreatment t = static_cast<TaxTreatment>(m_tax->currentData().toInt());
     m_serviceTo->setEnabled(m_period->isChecked() && !m_readOnly);
     m_eurRate->setVisible(m_currency->currentText() != QLatin1String("EUR"));
-    m_dueLabel->setText(QStringLiteral("fällig am %1").arg(fmt::date(m_date->date().addDays(m_days->value()), QStringLiteral("de"))));
+    const bool payableFrom = m_paymentMode->currentData().toBool();
+    m_days->setVisible(!payableFrom);
+    m_dueLabel->setVisible(!payableFrom);
+    m_payableFrom->setVisible(payableFrom);
+    m_dueLabel->setText(fmt::date(m_date->date().addDays(m_days->value()), QStringLiteral("de")));
     if (m_readOnly) {
         m_numberLabel->setText(QStringLiteral("<b>%1</b> <span style='color:#1B7F3B'>(festgeschrieben am %2)</span>")
                                    .arg(m_inv.number.toHtmlEscaped(), m_inv.finalizedAt.toString(QStringLiteral("dd.MM.yyyy HH:mm"))));

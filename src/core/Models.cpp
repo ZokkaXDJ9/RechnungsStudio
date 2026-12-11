@@ -251,6 +251,7 @@ QJsonObject Invoice::toJson() const
     o.insert(QStringLiteral("serviceFrom"), serviceFrom.toString(Qt::ISODate));
     o.insert(QStringLiteral("serviceTo"), serviceTo.toString(Qt::ISODate));
     o.insert(QStringLiteral("paymentDays"), paymentDays);
+    if (payableFrom.isValid()) o.insert(QStringLiteral("payableFrom"), payableFrom.toString(Qt::ISODate));
     o.insert(QStringLiteral("tax"), static_cast<int>(tax));
     o.insert(QStringLiteral("supply"), static_cast<int>(supply));
     o.insert(QStringLiteral("shipTo"), shipTo);
@@ -291,6 +292,7 @@ Invoice Invoice::fromJson(const QJsonObject &o)
     c.serviceFrom = QDate::fromString(o.value(QStringLiteral("serviceFrom")).toString(), Qt::ISODate);
     c.serviceTo = QDate::fromString(o.value(QStringLiteral("serviceTo")).toString(), Qt::ISODate);
     R_INT(paymentDays);
+    c.payableFrom = QDate::fromString(o.value(QStringLiteral("payableFrom")).toString(), Qt::ISODate);
     c.tax = static_cast<TaxTreatment>(o.value(QStringLiteral("tax")).toInt());
     // Rechnungen aus Version 1.0 enthalten keine Leistungsart: als Dienstleistung behandeln
     c.supply = static_cast<SupplyType>(o.value(QStringLiteral("supply")).toInt(static_cast<int>(SupplyType::Services)));
